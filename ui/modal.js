@@ -1,5 +1,6 @@
-// ui/modal.js – In-app accessible modals (zero native confirm/alert/prompt).
+// ui/modal.js – In-app modals: Confirm, Formats registry, Log inspector, Workspaces, Find & Replace.
 import * as P from '../core/project.js';
+import { ARCHIVE_HANDLERS } from '../core/archives/index.js';
 import { formatLog } from '../core/log.js';
 import { h, toast, toastError, copyText, download } from './dom.js';
 import { ctx, render, markQcDirty } from './state.js';
@@ -16,27 +17,68 @@ export function confirmModal({ title = 'Confirm', message = '', confirmLabel = '
       if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus();
       resolve(val);
     };
-    const onKey = e => {
-      if (e.key === 'Escape') { e.preventDefault(); close(false); }
-    };
+    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(false); } };
     const okBtn = h('button', { class: 'btn ' + (danger ? 'danger' : 'primary'), onclick: () => close(true) }, confirmLabel);
-    const cancelBtn = h('button', { class: 'btn', onclick: () => close(false) }, 'Cancel');
     const bg = h('div', {
-      class: 'modal-bg',
-      role: 'dialog',
-      'aria-modal': 'true',
+      class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
       onclick: e => { if (e.target === bg) close(false); }
     },
       h('div', { class: 'modal-card' },
         h('div', { class: 'modal-head' }, h('h3', {}, title), h('button', { class: 'btn sm', onclick: () => close(false) }, '×')),
         h('p', { style: 'margin:0 0 16px;white-space:pre-wrap;color:var(--text-muted)' }, message),
-        h('div', { class: 'btn-row', style: 'justify-content:flex-end' }, cancelBtn, okBtn)
+        h('div', { class: 'btn-row', style: 'justify-content:flex-end' }, h('button', { class: 'btn', onclick: () => close(false) }, 'Cancel'), okBtn)
       )
     );
     document.addEventListener('keydown', onKey);
     document.body.append(bg);
     okBtn.focus();
   });
+}
+
+export function openFormatsModal() {
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  const close = () => { document.removeEventListener('keydown', onKey); bg.remove(); };
+  const scriptRows = [
+    ['Kirikiri / KAG', '.ks, .txt, .scn (PSB / MDF / XOR)', 'Dialogue, choices (selects/selectInfo), multi-lang slots 0..3'],
+    ['Artemis Engine', '.ast, .txt', 'Dialogue, choices (select.ja), phonechat stickers, Multi-Lang ja/en/id'],
+    ['VNTextPatch', '.json', 'Message & speaker array (optional bookmark filter)']
+  ];
+  const bg = h('div', {
+    class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
+    onclick: e => { if (e.target === bg) close(); }
+  },
+    h('div', { class: 'modal-card', style: 'max-width:660px' },
+      h('div', { class: 'modal-head' }, h('h3', {}, 'Supported Formats'), h('button', { class: 'btn sm', onclick: close }, 'Close')),
+      h('div', { class: 'field-group', style: 'margin-bottom:14px' },
+        h('div', { class: 'field-label' }, 'Script Engines'),
+        h('div', { class: 'tbl-wrap' },
+          h('table', {},
+            h('thead', {}, h('tr', {}, h('th', {}, 'Engine'), h('th', {}, 'Extensions'), h('th', {}, 'Support'))),
+            h('tbody', {}, ...scriptRows.map(([eng, ext, desc]) =>
+              h('tr', {}, h('td', { style: 'font-weight:600' }, eng), h('td', { class: 'mono' }, ext), h('td', { class: 'dim' }, desc))
+            ))
+          )
+        )
+      ),
+      h('div', { class: 'field-group' },
+        h('div', { class: 'field-label' }, 'Archive Handlers (Dynamic Registry)'),
+        h('div', { class: 'tbl-wrap' },
+          h('table', {},
+            h('thead', {}, h('tr', {}, h('th', {}, 'Archive'), h('th', {}, 'Extensions'), h('th', {}, 'Pack Targets'))),
+            h('tbody', {}, ...ARCHIVE_HANDLERS.map(a =>
+              h('tr', {},
+                h('td', { style: 'font-weight:600' }, a.label),
+                h('td', { class: 'mono' }, a.exts.join(', ')),
+                h('td', { class: 'mono dim' }, (a.packTargets || []).map(t => t.label).join(' · ') || 'Read-only')
+              )
+            ))
+          )
+        )
+      )
+    )
+  );
+  document.addEventListener('keydown', onKey);
+  document.body.append(bg);
 }
 
 export function openLogModal(fileRec, isExport = false) {
@@ -46,10 +88,7 @@ export function openLogModal(fileRec, isExport = false) {
   const onKey = e => { if (e.key === 'Escape') close(); };
   const close = () => { document.removeEventListener('keydown', onKey); bg.remove(); };
   const bg = h('div', {
-    id: 'log-modal',
-    class: 'modal-bg',
-    role: 'dialog',
-    'aria-modal': 'true',
+    id: 'log-modal', class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
     onclick: e => { if (e.target === bg) close(); }
   },
     h('div', { class: 'modal-card', style: 'max-width:740px' },
@@ -57,7 +96,7 @@ export function openLogModal(fileRec, isExport = false) {
         h('h3', {}, `${isExport ? 'Repack' : 'Extract'} Log · ${fileRec.path || fileRec.name}`),
         h('button', { class: 'btn sm', onclick: close }, 'Close')
       ),
-      h('pre', { class: 'console-body', style: 'max-height:55vh;border:1px solid var(--border);border-radius:6px;background:var(--bg)' }, text),
+      h('pre', { class: 'console-body', style: 'display:block;max-height:55vh' }, text),
       h('div', { class: 'btn-row', style: 'margin-top:12px;justify-content:flex-end' },
         h('button', { class: 'btn sm', onclick: () => copyText(text, 'Log copied') }, 'Copy Log')
       )
@@ -74,12 +113,9 @@ export async function openWorkspaceModal() {
 
   const newInp = h('input', { class: 'inp grow', placeholder: 'New workspace name...' });
   const restoreInp = h('input', {
-    type: 'file',
-    accept: '.json,.gz,.kopipe',
-    hidden: true,
+    type: 'file', accept: '.json,.gz,.kopipe', hidden: true,
     onchange: async () => {
-      const f = restoreInp.files[0];
-      restoreInp.value = '';
+      const f = restoreInp.files[0]; restoreInp.value = '';
       if (!f) return;
       try {
         const res = await P.restoreProject(ctx.store, new Uint8Array(await f.arrayBuffer()));
@@ -87,9 +123,7 @@ export async function openWorkspaceModal() {
         toast(`Restored "${res.project.name}" (${res.entries} lines)`);
         close();
         await render();
-      } catch (err) {
-        toastError('Restore failed', err);
-      }
+      } catch (err) { toastError('Restore failed', err); }
     }
   });
 
@@ -107,9 +141,7 @@ export async function openWorkspaceModal() {
         !active ? h('button', { class: 'btn sm', onclick: async () => {
           ctx.proj = await P.ensureMigrated(ctx.store, p.id);
           localStorage.setItem('vien.pid', ctx.proj.id);
-          markQcDirty();
-          close();
-          await render();
+          markQcDirty(); close(); await render();
         } }, 'Open') : null,
         h('button', { class: 'btn sm', onclick: async () => {
           const bk = await P.backupProject(ctx.store, p.id);
@@ -121,17 +153,14 @@ export async function openWorkspaceModal() {
           if (!ok) return;
           await P.deleteProject(ctx.store, p.id);
           if (ctx.proj && ctx.proj.id === p.id) ctx.proj = null;
-          close();
-          await render();
+          close(); await render();
         } }, 'Delete') : null
       )
     );
   });
 
   const bg = h('div', {
-    class: 'modal-bg',
-    role: 'dialog',
-    'aria-modal': 'true',
+    class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
     onclick: e => { if (e.target === bg) close(); }
   },
     h('div', { class: 'modal-card', style: 'max-width:600px' },
@@ -142,9 +171,7 @@ export async function openWorkspaceModal() {
           const p = await P.createProject(ctx.store, newInp.value.trim() || 'Workspace', { quoteMode: 'keep', batchSize: 300 });
           ctx.proj = p;
           localStorage.setItem('vien.pid', p.id);
-          markQcDirty();
-          close();
-          await render();
+          markQcDirty(); close(); await render();
         } }, 'New Workspace'),
         h('button', { class: 'btn sm', onclick: () => restoreInp.click() }, 'Restore Backup'),
         restoreInp
@@ -180,14 +207,12 @@ export function openFindReplaceModal(files) {
   caseChk.onchange = scan;
 
   const bg = h('div', {
-    class: 'modal-bg',
-    role: 'dialog',
-    'aria-modal': 'true',
+    class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
     onclick: e => { if (e.target === bg) close(); }
   },
     h('div', { class: 'modal-card' },
-      h('div', { class: 'modal-head' }, h('h3', {}, 'Find & Replace in Translations'), h('button', { class: 'btn sm', onclick: close }, 'Close')),
-      h('div', { class: 'form-stack' },
+      h('div', { class: 'modal-head' }, h('h3', {}, 'Find & Replace'), h('button', { class: 'btn sm', onclick: close }, 'Close')),
+      h('div', { class: 'container', style: 'gap:10px' },
         h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Find'), findInp),
         h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Replace'), repInp),
         h('label', { class: 'chk' }, caseChk, 'Case sensitive'),
@@ -204,8 +229,7 @@ export function openFindReplaceModal(files) {
             }
             markQcDirty();
             toast(`Replaced in ${hits.length} lines`);
-            close();
-            await render();
+            close(); await render();
           } }, 'Replace All')
         )
       )

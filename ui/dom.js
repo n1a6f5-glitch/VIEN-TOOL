@@ -1,4 +1,4 @@
-// ui/dom.js – Minimalist DOM helpers, clipboard/download, busy guards, and Output console logger.
+// ui/dom.js – DOM helpers, clipboard/download, busy guards, and collapsible logbar logger.
 export const $ = (sel, root = document) => root.querySelector(sel);
 
 export function h(tag, attrs = {}, ...kids) {
@@ -49,31 +49,35 @@ export function download(name, data, mime = 'application/octet-stream') {
   setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 600);
 }
 
-export async function copyText(txt, okMsg = 'Copied to clipboard') {
+export async function copyText(txt, okMsg = 'Copied') {
   try {
     await navigator.clipboard.writeText(txt);
     toast(okMsg);
     return true;
   } catch (e) {
-    toast('Clipboard blocked — copy from the text box manually');
+    toast('Clipboard blocked — copy manually');
     return false;
   }
 }
 
 export function logOut(line) {
   const body = $('#console-body');
-  if (!body) return;
+  const last = $('#log-last');
   const now = new Date();
   const ts = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
-  const text = `[${ts}] ${line}\n`;
-  body.textContent += text;
+  const text = `[${ts}] ${line}`;
+  if (last) last.textContent = text;
+  if (!body) return;
+  body.textContent += text + '\n';
   if (body.textContent.length > 48000) body.textContent = body.textContent.slice(-40000);
   body.scrollTop = body.scrollHeight;
 }
 
 export function clearConsole() {
   const body = $('#console-body');
+  const last = $('#log-last');
   if (body) body.textContent = '';
+  if (last) last.textContent = '';
 }
 
 export function setStatus(text, mode = 'ready') {

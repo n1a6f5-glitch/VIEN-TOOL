@@ -1,4 +1,4 @@
-// ui/repack.js – Insert / Repack tool: ALWAYS renders full form directly (load source scripts or use workspace, paste/load TL, repack).
+// ui/repack.js – Clean Repack view: build final scripts (.zip) or pack archive with universal wrap/quote options.
 import * as P from '../core/project.js';
 import { zip } from '../core/zip.js';
 import { ARCHIVE_PACK_TARGETS, packByTargetId } from '../core/archives/index.js';
@@ -19,8 +19,7 @@ export async function renderRepack(v) {
   const progHolder = h('div');
 
   const srcPathInp = h('input', {
-    class: 'inp grow',
-    readOnly: true,
+    class: 'inp grow', readOnly: true,
     placeholder: 'Pilih atau drag folder / file script sumber...',
     value: files.length ? `${files.length} file siap di workspace` : ''
   });
@@ -28,13 +27,10 @@ export async function renderRepack(v) {
   async function loadSourceFiles(items) {
     if (!items.length) return;
     const { txtHint } = getEnginePrefs();
-    const pb = createProgressBox('Memuat script sumber');
+    const pb = createProgressBox('Memuat script');
     progHolder.replaceChildren(pb.box);
     const sum = await P.importFolderBatch(ctx.store, p.id, items, {
-      txtHint,
-      scnLang: S.scnLang,
-      astLang: S.astLang,
-      onDuplicate: 'update',
+      txtHint, scnLang: S.scnLang, astLang: S.astLang, onDuplicate: 'update',
       onProgress: pr => pb.update(pr.index, pr.total, pr.path)
     });
     markQcDirty();
@@ -59,22 +55,6 @@ export async function renderRepack(v) {
     }
   });
 
-  const pasteArea = h('textarea', {
-    class: 'inp',
-    rows: 4,
-    placeholder: 'Tempel hasil terjemahan AI di sini (000001. ...) atau biarkan kosong jika sudah diterapkan di Batch / Editor...'
-  });
-
-  const txtLoadInp = h('input', {
-    type: 'file', accept: '.txt', hidden: true,
-    onchange: async () => {
-      const f = txtLoadInp.files[0]; txtLoadInp.value = '';
-      if (!f) return;
-      pasteArea.value = await f.text();
-      toast(`Memuat ${f.name}`);
-    }
-  });
-
   const qmSel = h('select', {
     class: 'inp',
     onchange: async () => { p.settings.quoteMode = qmSel.value; await ctx.store.put('projects', p); }
@@ -94,10 +74,11 @@ export async function renderRepack(v) {
     class: 'inp',
     onchange: async () => { p.settings.wrapSep = wrapSepSel.value; await ctx.store.put('projects', p); }
   },
-    h('option', { value: 'auto', selected: (s.wrapSep || 'auto') === 'auto' }, 'Wrap: Auto'),
-    h('option', { value: 'rt2', selected: s.wrapSep === 'rt2' }, 'Wrap: {"rt2"} (.ast)'),
-    h('option', { value: '[r]', selected: s.wrapSep === '[r]' }, 'Wrap: [r] (.ks)'),
-    h('option', { value: 'lit-n', selected: s.wrapSep === 'lit-n' }, 'Wrap: \\n (.scn)')
+    h('option', { value: 'auto', selected: (s.wrapSep || 'auto') === 'auto' }, 'Wrap Sep: Auto'),
+    h('option', { value: 'rt2', selected: s.wrapSep === 'rt2' }, 'Wrap Sep: {"rt2"}'),
+    h('option', { value: '[r]', selected: s.wrapSep === '[r]' }, 'Wrap Sep: [r]'),
+    h('option', { value: 'lit-n', selected: s.wrapSep === 'lit-n' }, 'Wrap Sep: \\n'),
+    h('option', { value: 'crlf', selected: s.wrapSep === 'crlf' }, 'Wrap Sep: CRLF')
   );
 
   const onlyTransChk = h('input', {
@@ -114,21 +95,9 @@ export async function renderRepack(v) {
     };
   }
 
-  async function applyInlinePasteIfAny() {
-    const raw = pasteArea.value.trim();
-    if (!raw) return;
-    const res = await P.applyBatch(ctx.store, p.id, raw);
-    pasteArea.value = '';
-    markQcDirty();
-    ctx.proj = await P.ensureMigrated(ctx.store, p.id);
-    logOut(`Diterapkan ${res.applied} baris dari input teks (${res.unreadable.length} tidak terbaca).`);
-  }
-
   const repackZipBtn = h('button', {
-    class: 'btn primary',
-    disabled: !files.length,
+    class: 'btn primary', disabled: !files.length,
     onclick: () => withBusy(repackZipBtn, 'Repacking...', async () => {
-      await applyInlinePasteIfAny();
       const targetFiles = S.onlyTranslatedZip ? files.filter(f => f.stats && f.stats.done > 0) : files;
       if (!targetFiles.length) return toast('Belum ada file terjemahan');
       const pb = createProgressBox('Repacking');
@@ -145,7 +114,7 @@ export async function renderRepack(v) {
       }
       download(`${p.name || 'vien'}-repacked.zip`, zip(out), 'application/zip');
       const ms = (performance.now() - t0).toFixed(0);
-      logOut(`Repack ${out.length} file selesai (${ms}ms)` + (failVerify ? ` · ${failVerify} verify warning` : ' · Verified OK.'));
+      logOut(`Repack ${out.length} file selesai (${ms}ms)` + (failVerify ? ` · ${failVerify} warning` : ' · Verified OK.'));
       await renderNav();
     })
   }, 'Repack (.zip)');
@@ -155,13 +124,11 @@ export async function renderRepack(v) {
   );
 
   const repackArcBtn = h('button', {
-    class: 'btn',
-    disabled: !files.length,
+    class: 'btn', disabled: !files.length,
     onclick: () => withBusy(repackArcBtn, 'Packing...', async () => {
-      await applyInlinePasteIfAny();
       const targetFiles = S.onlyTranslatedZip ? files.filter(f => f.stats && f.stats.done > 0) : files;
       if (!targetFiles.length) return toast('Belum ada file terjemahan');
-      const pb = createProgressBox('Repack & Pack Archive');
+      const pb = createProgressBox('Repack & Pack');
       progHolder.replaceChildren(pb.box);
       const entries = [];
       for (let i = 0; i < targetFiles.length; i++) {
@@ -175,35 +142,27 @@ export async function renderRepack(v) {
       logOut(`Packed ${entries.length} file ke ${res.defaultName} (${(res.bytes.length / 1024).toFixed(1)} KB).`);
       await renderNav();
     })
-  }, 'Repack & Pack Archive');
+  }, 'Repack & Pack');
 
   v.append(
-    h('div', { class: 'form-stack' },
-      h('div', { class: 'field-group' },
-        h('label', { class: 'field-label' }, 'Script Sumber'),
+    h('div', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('span', {}, 'Repack Output'), files.length ? h('span', { class: 'badge ok' }, `${files.length} file`) : null),
+      h('div', { class: 'panel-body' },
         h('div', { class: 'input-row' },
           srcPathInp,
           h('button', { class: 'btn', onclick: () => srcFileInp.click() }, 'File'),
           h('button', { class: 'btn', onclick: () => srcDirInp.click() }, 'Folder'),
           srcFileInp, srcDirInp
-        )
-      ),
-      h('div', { class: 'field-group' },
-        h('div', { style: 'display:flex;justify-content:space-between;align-items:center' },
-          h('label', { class: 'field-label' }, 'Hasil Terjemahan AI / Batch', h('span', { class: 'opt' }, 'opsional')),
-          h('button', { class: 'btn sm', onclick: () => txtLoadInp.click() }, 'Load .txt'),
-          txtLoadInp
         ),
-        pasteArea
-      ),
-      h('div', { class: 'check-row' },
-        qmSel,
-        h('label', { class: 'chk' }, 'Wrap Width:', wrapInp),
-        wrapSepSel,
-        h('label', { class: 'chk' }, onlyTransChk, 'Hanya file terjemahan')
-      ),
-      h('div', { class: 'btn-row' }, repackZipBtn, packTargetSel, repackArcBtn),
-      progHolder
+        h('div', { class: 'check-row' },
+          qmSel,
+          h('label', { class: 'chk' }, 'Wrap Width:', wrapInp),
+          wrapSepSel,
+          h('label', { class: 'chk' }, onlyTransChk, 'Hanya file terjemahan')
+        ),
+        h('div', { class: 'btn-row' }, repackZipBtn, packTargetSel, repackArcBtn),
+        progHolder
+      )
     )
   );
 
@@ -220,10 +179,9 @@ export async function renderRepack(v) {
           ' ',
           h('button', { class: 'btn sm primary', onclick: async () => {
             try {
-              await applyInlinePasteIfAny();
               const r = await P.repackFile(ctx.store, f.id, repackOpts());
               download(r.name, r.bytes);
-              logOut(`Repacked ${r.name} (${r.translated} baris, verify=${r.verifyOk !== false ? 'OK' : 'WARN'}).`);
+              logOut(`Repacked ${r.name} (${r.translated} baris).`);
               await render();
             } catch (err) { toastError('Repack gagal', err); }
           } }, 'Repack')
@@ -231,7 +189,7 @@ export async function renderRepack(v) {
       );
     }));
     v.append(
-      h('div', { class: 'tbl-wrap', style: 'margin-top:16px;max-width:980px' },
+      h('div', { class: 'tbl-wrap' },
         h('table', {},
           h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Format'), h('th', {}, 'Translated'), h('th', { style: 'text-align:right' }, 'Action'))),
           tbody

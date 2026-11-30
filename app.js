@@ -1,20 +1,18 @@
-// VIEN — Minimalist VN Archive & Script Workstation.
+// VIEN — Minimalist VN Script & Archive Localization Workstation.
 import { createStore } from './core/db.js';
 import { $, lsSet, copyText, logOut, clearConsole } from './ui/dom.js';
 import { ctx, S, ensureWorkspace, registerRoutes, render } from './ui/state.js';
-import { openWorkspaceModal } from './ui/modal.js';
+import { openWorkspaceModal, openFormatsModal } from './ui/modal.js';
 import { renderExtract } from './ui/extract.js';
+import { renderTranslate } from './ui/batch.js';
 import { renderRepack } from './ui/repack.js';
 import { renderArchive } from './ui/archive.js';
-import { renderBatch } from './ui/batch.js';
-import { renderEditor } from './ui/editor.js';
 
 registerRoutes({
   extract: renderExtract,
+  translate: renderTranslate,
   repack: renderRepack,
-  archive: renderArchive,
-  batch: renderBatch,
-  editor: renderEditor
+  archive: renderArchive
 });
 
 const engineSel = $('#engine-sel');
@@ -31,20 +29,25 @@ const langSel = $('#lang-sel');
 if (langSel) {
   langSel.value = S.lang;
   langSel.onchange = async () => {
-    S.lang = langSel.value;
+    S.lang = langSel.value === 'en' ? 'en' : 'id';
     lsSet('vien.lang', S.lang);
     if (ctx.proj) {
-      ctx.proj.settings.promptLang = S.lang === 'en' ? 'en' : 'id';
-      ctx.proj.settings.qcPromptLang = S.lang === 'en' ? 'en' : 'id';
+      ctx.proj.settings.promptLang = S.lang;
+      ctx.proj.settings.qcPromptLang = S.lang;
       await ctx.store.put('projects', ctx.proj);
     }
-    logOut(`Bahasa: ${S.lang}`);
+    logOut(`Target language: ${S.lang.toUpperCase()}`);
     await render();
   };
 }
 
+$('#fmt-btn').onclick = () => openFormatsModal();
 $('#ws-btn').onclick = () => openWorkspaceModal();
-$('#con-copy').onclick = () => copyText($('#console-body').textContent || '', 'Output copied');
+$('#log-toggle').onclick = () => {
+  const body = $('#console-body');
+  if (body) body.hidden = !body.hidden;
+};
+$('#con-copy').onclick = () => copyText($('#console-body').textContent || '', 'Log copied');
 $('#con-clear').onclick = () => clearConsole();
 
 (async () => {
@@ -60,6 +63,6 @@ $('#con-clear').onclick = () => clearConsole();
   }
 
   await ensureWorkspace();
-  logOut('VIEN v3.1.0 ready.');
+  logOut('VIEN v3.2.0 ready.');
   await render();
 })();

@@ -1,4 +1,4 @@
-// ui/archive.js – Clean Archive inspector, extractor, and folder packer (.pfs / .xp3).
+// ui/archive.js – Clean Archive inspector, extractor, and folder packer.
 import * as P from '../core/project.js';
 import { ARCHIVE_PACK_TARGETS, detectArchive, packByTargetId, getArchiveAcceptExts } from '../core/archives/index.js';
 import { createArchiveSource } from '../core/io/source.js';
@@ -51,7 +51,7 @@ export async function renderArchive(v) {
     onchange: async () => {
       const list = [...folderPackInp.files]; folderPackInp.value = '';
       if (!list.length) return;
-      const pb = createProgressBox('Packing folder');
+      const pb = createProgressBox('Packing');
       progHolder.replaceChildren(pb.box);
       try {
         const entries = [];
@@ -69,7 +69,7 @@ export async function renderArchive(v) {
 
   const pathInp = h('input', {
     class: 'inp grow', readOnly: true,
-    placeholder: 'Pilih atau drag file arsip (.pfs, .pfs.000, .xp3) ke sini...',
+    placeholder: 'Pilih atau drag file arsip ke sini...',
     value: ctx.activeArchive ? `${ctx.activeArchive.name} (${ctx.activeArchive.handler.label}, ${ctx.activeArchive.entries.length} file)` : ''
   });
 
@@ -77,42 +77,39 @@ export async function renderArchive(v) {
     ...ARCHIVE_PACK_TARGETS.map(t => h('option', { value: t.id }, `Target: ${t.label}`))
   );
 
-  const stack = h('div', {
-    class: 'form-stack',
-    ondragover: e => { e.preventDefault(); pathInp.style.borderColor = '#fafafa'; },
-    ondragleave: () => { pathInp.style.borderColor = ''; },
-    ondrop: async e => {
-      e.preventDefault(); pathInp.style.borderColor = '';
-      const { items } = await collectDroppedItems(e.dataTransfer);
-      if (items.length && items[0].file) await loadArchiveFile(items[0].file).catch(err => toastError('Gagal buka', err));
-    }
-  },
-    h('div', { class: 'field-group' },
-      h('label', { class: 'field-label' }, 'File Arsip (.pfs / .xp3)'),
-      h('div', { class: 'input-row' },
-        pathInp,
-        h('button', { class: 'btn primary', onclick: () => arcInp.click() }, 'File'),
-        arcInp
+  v.append(
+    h('div', {
+      class: 'panel',
+      ondragover: e => { e.preventDefault(); pathInp.style.borderColor = 'var(--accent)'; },
+      ondragleave: () => { pathInp.style.borderColor = ''; },
+      ondrop: async e => {
+        e.preventDefault(); pathInp.style.borderColor = '';
+        const { items } = await collectDroppedItems(e.dataTransfer);
+        if (items.length && items[0].file) await loadArchiveFile(items[0].file).catch(err => toastError('Gagal buka', err));
+      }
+    },
+      h('div', { class: 'panel-head' }, h('span', {}, 'Archive Inspector & Packer')),
+      h('div', { class: 'panel-body' },
+        h('div', { class: 'input-row' },
+          pathInp,
+          h('button', { class: 'btn primary', onclick: () => arcInp.click() }, 'Open Archive'),
+          arcInp
+        ),
+        h('div', { class: 'btn-row' },
+          packSel,
+          h('button', { class: 'btn', onclick: () => folderPackInp.click() }, 'Pack Folder...'),
+          folderPackInp
+        ),
+        progHolder
       )
-    ),
-    h('div', { class: 'field-group' },
-      h('label', { class: 'field-label' }, 'Pack Folder ke Arsip'),
-      h('div', { class: 'btn-row' },
-        packSel,
-        h('button', { class: 'btn', onclick: () => folderPackInp.click() }, 'Pilih Folder & Pack'),
-        folderPackInp
-      )
-    ),
-    progHolder
+    )
   );
-  v.append(stack);
 
   const arc = ctx.activeArchive;
   if (!arc) return;
 
   const filterInp = h('input', {
-    class: 'inp grow',
-    placeholder: 'Filter path (mis. .ast, scenario/)...',
+    class: 'inp grow', placeholder: 'Filter path...',
     oninput: () => { filterText = filterInp.value.trim().toLowerCase(); paintTable(); }
   });
 
@@ -120,7 +117,7 @@ export async function renderArchive(v) {
     class: 'btn primary',
     onclick: () => withBusy(extractAllBtn, 'Extracting...', async () => {
       const list = filterText ? arc.entries.filter(e => e.path.toLowerCase().includes(filterText)) : arc.entries;
-      const pb = createProgressBox('Extract ke ZIP');
+      const pb = createProgressBox('Extract ZIP');
       progHolder.replaceChildren(pb.box);
       const out = [];
       for (let i = 0; i < list.length; i++) {
@@ -151,7 +148,7 @@ export async function renderArchive(v) {
       });
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      logOut(`Dimuat ${scripts.length} script ke workspace (${sum.totalEntries} baris).`);
+      logOut(`Dimuat ${scripts.length} script ke Extract (${sum.totalEntries} baris).`);
       S.tool = 'extract';
       await render();
     })
@@ -178,8 +175,8 @@ export async function renderArchive(v) {
   paintTable();
 
   v.append(
-    h('div', { class: 'input-row', style: 'margin-top:16px;max-width:980px' }, filterInp, extractAllBtn, sendScriptsBtn),
-    h('div', { class: 'tbl-wrap', style: 'margin-top:10px;max-width:980px' },
+    h('div', { class: 'input-row' }, filterInp, extractAllBtn, sendScriptsBtn),
+    h('div', { class: 'tbl-wrap' },
       h('table', {},
         h('thead', {}, h('tr', {}, h('th', {}, 'Path'), h('th', {}, 'Type'), h('th', {}, 'Size'), h('th', { style: 'text-align:right' }, 'Action'))),
         tbody

@@ -1,4 +1,4 @@
-// ui/state.js – Shared workspace state, tool routing, and persistent default workspace bootstrap.
+// ui/state.js – Shared workspace state, 4-tab topbar router, and persistent default workspace.
 import * as P from '../core/project.js';
 import { $, h, lsGet, lsSet, logOut } from './dom.js';
 
@@ -6,22 +6,23 @@ export const ctx = {
   store: null,
   proj: null,
   swReg: null,
-  installEvt: null,
   lastSummary: null,
-  activeArchive: null, // { name, handler, entries, source, bytes }
+  activeArchive: null,
   qcCache: null,
   qcRev: 1
 };
 
+const savedLang = lsGet('vien.lang');
+const savedTool = lsGet('vien.tool');
 export const S = {
-  tool: lsGet('vien.tool') || 'extract',
+  tool: ['extract', 'translate', 'repack', 'archive'].includes(savedTool) ? savedTool : 'extract',
+  subtab: lsGet('vien.subtab') || 'batch',
   engine: lsGet('vien.engine') || 'auto',
-  lang: lsGet('vien.lang') || 'id',
+  lang: savedLang === 'en' ? 'en' : 'id',
   astLang: lsGet('vien.astLang') || 'ja',
   scnLang: parseInt(lsGet('vien.scnLang') || '0', 10) || 0,
   tagless: lsGet('vien.tagless') === '1',
   onlyTranslatedZip: false,
-  // Editor & Batch state
   fid: '',
   folder: '',
   status: '',
@@ -36,16 +37,14 @@ export const S = {
 };
 
 export const TOOLS = [
-  { id: 'extract', label: 'Extract Script', sub: 'Extract scripts or .pfs/.xp3 archives into clean AI-ready lines' },
-  { id: 'repack', label: 'Insert / Repack', sub: 'Apply translations, restore quotes/wrap, verify & export scripts' },
-  { id: 'archive', label: 'Archive', sub: 'Inspect, extract, and pack .pfs / .xp3 game archives' },
-  { id: 'batch', label: 'Batch & Glossary', sub: 'Split AI prompt batches, apply 1:1 lines, and manage JP=TL glossary' },
-  { id: 'editor', label: 'Editor & QC', sub: 'Inspect lines, edit choices, find/replace, and scan tag/JP errors' }
+  { id: 'extract', label: 'Extract' },
+  { id: 'translate', label: 'Translate' },
+  { id: 'repack', label: 'Repack' },
+  { id: 'archive', label: 'Archives' }
 ];
 
 let routes = {};
 export function registerRoutes(map) { routes = map; }
-
 export function markQcDirty() { ctx.qcRev++; ctx.qcCache = null; }
 
 export function getEnginePrefs() {
@@ -64,29 +63,18 @@ export async function ensureWorkspace(preferredId = null) {
       quoteMode: 'keep',
       wrapWidth: 0,
       wrapSep: 'auto',
-      promptLang: S.lang === 'en' ? 'en' : 'id',
-      qcPromptLang: S.lang === 'en' ? 'en' : 'id',
+      promptLang: S.lang,
+      qcPromptLang: S.lang,
       batchSize: 300
     });
-    logOut(`Initialized workspace "${p.name}".`);
+    logOut(`Workspace "${p.name}" ready.`);
   }
   ctx.proj = await P.ensureMigrated(ctx.store, p.id);
   lsSet('vien.pid', ctx.proj.id);
   return ctx.proj;
 }
 
-export async function switchProject(id) {
-  ctx.proj = await P.ensureMigrated(ctx.store, id);
-  if (ctx.proj) lsSet('vien.pid', ctx.proj.id);
-  S.fid = '';
-  S.folder = '';
-  S.page = 1;
-  ctx.lastSummary = null;
-  markQcDirty();
-  await render();
-}
-
-export async function refreshSidebarStats() {
+export async function refreshStats() {
   if (!ctx.store || !ctx.proj) return;
   const files = await P.listFiles(ctx.store, ctx.proj.id);
   const s = ctx.proj.stats || { total: 0, done: 0 };
@@ -101,14 +89,14 @@ export async function refreshSidebarStats() {
 export async function renderNav() {
   const nav = $('#nav');
   if (!nav) return;
-  const info = await refreshSidebarStats();
+  const info = await refreshStats();
   const fileCount = info ? info.files.length : 0;
   const todoCount = info ? (info.stats.todo || 0) : 0;
 
   nav.replaceChildren(...TOOLS.map(t => {
     let badge = '';
     if (t.id === 'extract' && fileCount) badge = String(fileCount);
-    else if (t.id === 'batch' && todoCount) badge = String(todoCount);
+    else if (t.id === 'translate' && todoCount) badge = String(todoCount);
     else if (t.id === 'archive' && ctx.activeArchive) badge = String(ctx.activeArchive.entries.length);
 
     return h('button', {
@@ -118,7 +106,7 @@ export async function renderNav() {
         lsSet('vien.tool', t.id);
         render();
       }
-    }, h('span', {}, t.label), badge ? h('span', { class: 'nav-badge' }, badge) : null);
+    }, t.label, badge ? h('span', { class: 'nav-badge' }, badge) : null);
   }));
 }
 
@@ -163,14 +151,12 @@ export async function render() {
   const view = $('#view');
   if (!view || !ctx.store) return;
   if (!ctx.proj) await ensureWorkspace();
-  const meta = TOOLS.find(t => t.id === S.tool) || TOOLS[0];
-  $('#tool-title').textContent = meta.label;
-  $('#tool-sub').textContent = meta.sub;
   await renderNav();
-  view.replaceChildren();
+  const container = h('div', { class: 'container' });
+  view.replaceChildren(container);
   const fn = routes[S.tool] || routes.extract;
   try {
-    if (fn) await fn(view);
+    if (fn) await fn(container);
   } catch (err) {
     logOut(`[ERR] ${S.tool}: ${err && err.message ? err.message : String(err)}`);
   }

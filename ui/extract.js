@@ -1,8 +1,8 @@
-// ui/extract.js – Clean Extract Script tool (no cluttered boxes, TRex-style flat inputs).
+// ui/extract.js – Clean Extract view: load scripts or archives, parse/re-parse, export raw lines.
 import * as P from '../core/project.js';
 import { detectArchive, getArchiveAcceptExts } from '../core/archives/index.js';
 import { createArchiveSource } from '../core/io/source.js';
-import { h, toast, toastError, copyText, download, withBusy, createProgressBox, collectDroppedItems, logOut, lsSet } from './dom.js';
+import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut, lsSet } from './dom.js';
 import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav, resolveScopeFids } from './state.js';
 import { confirmModal, openLogModal } from './modal.js';
 
@@ -21,7 +21,7 @@ export async function renderExtract(v) {
   const pathInp = h('input', {
     class: 'inp grow',
     readOnly: true,
-    placeholder: 'Pilih atau drag folder / file script (.ast, .scn, .ks, .pfs, .xp3) ke sini...',
+    placeholder: 'Pilih atau drag folder, file script, atau file arsip ke sini...',
     value: files.length ? `${files.length} file dimuat (${ctx.proj.stats ? ctx.proj.stats.total : 0} baris)` : ''
   });
 
@@ -36,7 +36,7 @@ export async function renderExtract(v) {
         const info = await handler.inspect(src);
         const scriptEntries = info.entries.filter(e => SCRIPT_EXT_RE.test(e.path));
         if (!scriptEntries.length) {
-          logOut(`Tidak ada file script di dalam ${items[0].name}.`);
+          logOut(`Tidak ada script di dalam ${items[0].name}.`);
           return toast('Tidak ada script di arsip');
         }
         const extracted = [];
@@ -53,23 +53,19 @@ export async function renderExtract(v) {
 
   async function runImport(items) {
     const { txtHint } = getEnginePrefs();
-    const pb = createProgressBox('Mengekstrak script');
+    const pb = createProgressBox('Mengekstrak');
     progHolder.replaceChildren(pb.box);
     const t0 = performance.now();
     try {
       const sum = await P.importFolderBatch(ctx.store, ctx.proj.id, items, {
-        txtHint,
-        vntpFilter: false,
-        scnLang: S.scnLang,
-        astLang: S.astLang,
-        onDuplicate: 'update',
-        dryRun: false,
+        txtHint, vntpFilter: false, scnLang: S.scnLang, astLang: S.astLang,
+        onDuplicate: 'update', dryRun: false,
         onProgress: p => pb.update(p.index, p.total, p.path)
       });
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
       const ms = (performance.now() - t0).toFixed(0);
-      logOut(`Selesai dalam ${ms}ms: +${sum.importedFiles} baru, ${sum.updatedFiles} diperbarui, ${sum.totalEntries} baris (${sum.warnCount} warn, ${sum.errorCount} err).`);
+      logOut(`Extract selesai (${ms}ms): +${sum.importedFiles} baru, ${sum.updatedFiles} diperbarui, ${sum.totalEntries} baris.`);
       toast(`${sum.totalEntries} baris dimuat`);
       await render();
     } catch (err) {
@@ -79,27 +75,18 @@ export async function renderExtract(v) {
   }
 
   const fileInp = h('input', {
-    type: 'file',
-    multiple: true,
-    accept: '.ks,.txt,.ast,.scn,.json,' + getArchiveAcceptExts(),
-    hidden: true,
+    type: 'file', multiple: true, accept: '.ks,.txt,.ast,.scn,.json,' + getArchiveAcceptExts(), hidden: true,
     onchange: () => {
-      const list = [...fileInp.files];
-      fileInp.value = '';
+      const list = [...fileInp.files]; fileInp.value = '';
       if (list.length) importItems(list.map(f => ({ name: f.name, path: f.name, file: f })), false);
     }
   });
 
   const dirInp = h('input', {
-    type: 'file',
-    webkitdirectory: true,
-    multiple: true,
-    hidden: true,
+    type: 'file', webkitdirectory: true, multiple: true, hidden: true,
     onchange: () => {
       const list = [...dirInp.files].map(f => ({
-        name: f.name,
-        path: f.webkitRelativePath ? stripTopFolder(f.webkitRelativePath) : f.name,
-        file: f
+        name: f.name, path: f.webkitRelativePath ? stripTopFolder(f.webkitRelativePath) : f.name, file: f
       }));
       dirInp.value = '';
       if (list.length) importItems(list, true);
@@ -119,50 +106,26 @@ export async function renderExtract(v) {
     class: 'inp',
     onchange: () => { S.scnLang = parseInt(scnLangSel.value, 10) || 0; lsSet('vien.scnLang', String(S.scnLang)); }
   },
-    h('option', { value: '0', selected: S.scnLang === 0 }, 'SCN: Slot 0 (JP)'),
-    h('option', { value: '1', selected: S.scnLang === 1 }, 'SCN: Slot 1 (EN)'),
+    h('option', { value: '0', selected: S.scnLang === 0 }, 'SCN: Slot 0'),
+    h('option', { value: '1', selected: S.scnLang === 1 }, 'SCN: Slot 1'),
     h('option', { value: '2', selected: S.scnLang === 2 }, 'SCN: Slot 2'),
     h('option', { value: '3', selected: S.scnLang === 3 }, 'SCN: Slot 3')
   );
 
-  const taglessChk = h('input', {
-    type: 'checkbox',
-    checked: S.tagless,
-    onchange: () => { S.tagless = taglessChk.checked; lsSet('vien.tagless', S.tagless ? '1' : '0'); }
-  });
-
   const exportTxtBtn = h('button', {
-    class: 'btn primary',
-    disabled: !files.length,
+    class: 'btn primary', disabled: !files.length,
     onclick: () => withBusy(exportTxtBtn, 'Exporting...', async () => {
       const fids = resolveScopeFids(files);
       const b = await P.exportBatch(ctx.store, ctx.proj.id, {
-        fids, status: 'all', from: 1, count: 999999, tagless: S.tagless,
-        promptLang: S.lang === 'en' ? 'en' : 'id'
+        fids, status: 'all', from: 1, count: 999999, tagless: S.tagless, promptLang: S.lang
       });
       download(`${ctx.proj.name || 'vien'}-extracted.txt`, b.text, 'text/plain;charset=utf-8');
       logOut(`Exported ${b.count} baris ke .txt.`);
     })
-  }, 'Extract (.txt)');
-
-  const copyPromptBtn = h('button', {
-    class: 'btn',
-    disabled: !files.length,
-    onclick: () => withBusy(copyPromptBtn, 'Copying...', async () => {
-      const fids = resolveScopeFids(files);
-      const b = await P.exportBatch(ctx.store, ctx.proj.id, {
-        fids, status: 'todo', from: 1, count: ctx.proj.settings.batchSize || 300, tagless: S.tagless,
-        promptLang: S.lang === 'en' ? 'en' : 'id'
-      });
-      if (!b.count) return toast('Semua baris sudah diterjemahkan');
-      await copyText(b.text, `Copied ${b.count} lines + prompt`);
-      logOut(`Disalin batch AI: ${b.count} baris (#${b.firstId}–#${b.lastId}).`);
-    })
-  }, 'Copy AI Batch');
+  }, 'Export (.txt)');
 
   const reparseBtn = h('button', {
-    class: 'btn',
-    disabled: !files.length,
+    class: 'btn', disabled: !files.length,
     onclick: () => withBusy(reparseBtn, 'Re-parsing...', async () => {
       const pb = createProgressBox('Re-parsing');
       progHolder.replaceChildren(pb.box);
@@ -172,18 +135,17 @@ export async function renderExtract(v) {
       });
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      logOut(`Re-parse ${r.updatedFiles} file (+${r.addedLines} baris baru, ${r.keptLines} TL dipertahankan).`);
+      logOut(`Re-parse ${r.updatedFiles} file (+${r.addedLines} baru, ${r.keptLines} TL aman).`);
       await render();
     })
   }, 'Re-parse');
 
   const clearBtn = h('button', {
-    class: 'btn danger',
-    disabled: !files.length,
+    class: 'btn danger', disabled: !files.length,
     onclick: async () => {
       const ok = await confirmModal({
         title: 'Hapus Semua File',
-        message: `Hapus ${files.length} file script dan terjemahannya dari workspace?`,
+        message: `Hapus ${files.length} file dan terjemahannya dari workspace?`,
         confirmLabel: 'Hapus',
         danger: true
       });
@@ -198,36 +160,31 @@ export async function renderExtract(v) {
     }
   }, 'Clear');
 
-  const dropZone = h('div', {
-    class: 'form-stack',
-    ondragover: e => { e.preventDefault(); pathInp.style.borderColor = '#fafafa'; },
-    ondragleave: () => { pathInp.style.borderColor = ''; },
-    ondrop: async e => {
-      e.preventDefault();
-      pathInp.style.borderColor = '';
-      const { items, isFolder } = await collectDroppedItems(e.dataTransfer);
-      await importItems(items, isFolder);
-    }
-  },
-    h('div', { class: 'field-group' },
-      h('label', { class: 'field-label' }, 'Folder / File Script atau Arsip (.ast, .scn, .ks, .pfs, .xp3)'),
-      h('div', { class: 'input-row' },
-        pathInp,
-        h('button', { class: 'btn', onclick: () => fileInp.click() }, 'File'),
-        h('button', { class: 'btn', onclick: () => dirInp.click() }, 'Folder'),
-        fileInp, dirInp
+  v.append(
+    h('div', {
+      class: 'panel',
+      ondragover: e => { e.preventDefault(); pathInp.style.borderColor = 'var(--accent)'; },
+      ondragleave: () => { pathInp.style.borderColor = ''; },
+      ondrop: async e => {
+        e.preventDefault(); pathInp.style.borderColor = '';
+        const { items, isFolder } = await collectDroppedItems(e.dataTransfer);
+        await importItems(items, isFolder);
+      }
+    },
+      h('div', { class: 'panel-head' }, h('span', {}, 'Input Sumber'), files.length ? h('span', { class: 'badge ok' }, `${files.length} file`) : null),
+      h('div', { class: 'panel-body' },
+        h('div', { class: 'input-row' },
+          pathInp,
+          h('button', { class: 'btn', onclick: () => fileInp.click() }, 'File'),
+          h('button', { class: 'btn', onclick: () => dirInp.click() }, 'Folder'),
+          fileInp, dirInp
+        ),
+        h('div', { class: 'check-row' }, astLangSel, scnLangSel),
+        h('div', { class: 'btn-row' }, exportTxtBtn, reparseBtn, clearBtn),
+        progHolder
       )
-    ),
-    h('div', { class: 'check-row' },
-      astLangSel,
-      scnLangSel,
-      h('label', { class: 'chk' }, taglessChk, 'Strip edge <T#> tags untuk AI')
-    ),
-    h('div', { class: 'btn-row' }, exportTxtBtn, copyPromptBtn, reparseBtn, clearBtn),
-    progHolder
+    )
   );
-
-  v.append(dropZone);
 
   if (files.length) {
     const tbody = h('tbody', {}, ...files.map(f => {
@@ -235,7 +192,7 @@ export async function renderExtract(v) {
       const st = f.logStatus === 'error' ? 'error' : f.logStatus === 'warn' ? 'warn' : 'ok';
       return h('tr', {},
         h('td', { class: 'mono' }, h('span', { class: 'dot ' + st }), f.path || f.name),
-        h('td', {}, h('span', { class: 'badge' }, f.kind), f.meta && f.meta.strategy ? ' ' + f.meta.strategy : ''),
+        h('td', {}, h('span', { class: 'badge' }, f.kind)),
         h('td', { class: 'mono' }, `${s.done}/${f.entryCount}`),
         h('td', { style: 'text-align:right;white-space:nowrap' },
           h('button', { class: 'btn sm', onclick: async () => openLogModal(await ctx.store.get('files', f.id) || f, false) }, 'Log'),
@@ -251,9 +208,9 @@ export async function renderExtract(v) {
       );
     }));
     v.append(
-      h('div', { class: 'tbl-wrap', style: 'margin-top:16px;max-width:980px' },
+      h('div', { class: 'tbl-wrap' },
         h('table', {},
-          h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Format'), h('th', {}, 'Translated'), h('th', { style: 'text-align:right' }, 'Action'))),
+          h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Format'), h('th', {}, 'Progress'), h('th', { style: 'text-align:right' }, 'Action'))),
           tbody
         )
       )
