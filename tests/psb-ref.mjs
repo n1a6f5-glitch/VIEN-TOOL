@@ -1,6 +1,7 @@
 import fs0 from 'node:fs';
 import { execFileSync as _ef } from 'node:child_process';
 const HAVE_REF = fs0.existsSync('./tests/ref/dump');
+if (HAVE_REF) { try { fs0.chmodSync('./tests/ref/dump', 0o755); } catch {} }
 const execFileSync = (...a) => _ef(...a);
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
