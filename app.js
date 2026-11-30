@@ -92,6 +92,6 @@ $('#con-clear').onclick = () => clearConsole();
   }
 
   await ensureWorkspace();
-  logOut('VIEN v3.2.6 ready.');
+  logOut('VIEN v3.2.7 ready.');
   await render();
 })();
