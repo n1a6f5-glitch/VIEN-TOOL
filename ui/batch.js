@@ -11,18 +11,18 @@ export async function renderBatch(v) {
 
 
   let curBatch = null;
-  let undoAvail = await P.hasUndo(ctx.store, p.id);
+  let undoAvail = !!(ctx.proj && ctx.proj.lastUndo && ctx.proj.lastUndo.items && ctx.proj.lastUndo.items.length);
 
   const scopeSel = buildScopeSelect(files, () => { S.batchFrom = null; render(); });
   const fids = resolveScopeFids(files);
-  const firstEntry = files.length ? await P.getFirstEntryInScope(ctx.store, p.id, { fids, status: S.batchStatus || undefined }) : null;
+  const firstEntry = files.length ? await P.firstEntry(ctx.store, p.id, { fids, status: S.batchStatus || undefined }) : null;
   if (S.batchFrom == null) S.batchFrom = firstEntry ? firstEntry.gid : 1;
 
   const statusSel = h('select', {
     class: 'inp',
     onchange: async () => {
       S.batchStatus = statusSel.value;
-      const fe = await P.getFirstEntryInScope(ctx.store, p.id, { fids, status: S.batchStatus || undefined });
+      const fe = await P.firstEntry(ctx.store, p.id, { fids, status: S.batchStatus || undefined });
       S.batchFrom = fe ? fe.gid : 1;
       fromInp.value = S.batchFrom;
     }
@@ -90,7 +90,7 @@ export async function renderBatch(v) {
       const n = await P.undoApply(ctx.store, p.id);
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, p.id);
-      undoAvail = await P.hasUndo(ctx.store, p.id);
+      undoAvail = !!(ctx.proj && ctx.proj.lastUndo && ctx.proj.lastUndo.items && ctx.proj.lastUndo.items.length);
       undoBtn.disabled = !undoAvail;
       logOut(`Undid last apply (${n} lines restored).`);
       toast(`Restored ${n} lines`);
@@ -107,7 +107,7 @@ export async function renderBatch(v) {
       const r = await P.applyBatch(ctx.store, p.id, txt);
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, p.id);
-      undoAvail = await P.hasUndo(ctx.store, p.id);
+      undoAvail = !!(ctx.proj && ctx.proj.lastUndo && ctx.proj.lastUndo.items && ctx.proj.lastUndo.items.length);
       undoBtn.disabled = !undoAvail;
       if (r.applied) inBox.value = '';
       const msg = `Applied ${r.applied} lines` + (r.missing.length ? `, ${r.missing.length} missing` : '') + (r.unreadable.length ? `, ${r.unreadable.length} unreadable` : '') + (r.tagMismatch.length ? `, ${r.tagMismatch.length} tag warnings` : '');

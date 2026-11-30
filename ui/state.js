@@ -169,5 +169,9 @@ export async function render() {
   await renderNav();
   view.replaceChildren();
   const fn = routes[S.tool] || routes.extract;
-  if (fn) await fn(view);
+  try {
+    if (fn) await fn(view);
+  } catch (err) {
+    logOut(`[ERR] ${S.tool}: ${err && err.message ? err.message : String(err)}`);
+  }
 }
