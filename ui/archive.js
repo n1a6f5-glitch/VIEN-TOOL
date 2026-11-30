@@ -1,7 +1,7 @@
 // ui/archive.js – Archive tool: inspect .pfs / .xp3, extract to ZIP or send scripts to Extract, and pack folders/workspace.
 import * as P from '../core/project.js';
 import { ARCHIVE_HANDLERS, ARCHIVE_PACK_TARGETS, detectArchive, packByTargetId, getArchiveAcceptExts } from '../core/archives/index.js';
-import { BlobSource, memorySource } from '../core/io/source.js';
+import { createArchiveSource } from '../core/io/source.js';
 import { zip } from '../core/zip.js';
 import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut } from './dom.js';
 import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav } from './state.js';
@@ -25,7 +25,7 @@ export async function renderArchive(v) {
   const progHolder = h('div');
 
   async function loadArchiveFile(file) {
-    const src = file instanceof File ? BlobSource(file) : memorySource(new Uint8Array(await file.arrayBuffer()), file.name);
+    const src = createArchiveSource(file instanceof Blob ? file : new Uint8Array(await file.arrayBuffer()), file.name);
     const handler = await detectArchive(src);
     if (!handler) {
       toast('Unsupported archive format');

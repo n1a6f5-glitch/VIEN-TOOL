@@ -1,7 +1,7 @@
 // ui/extract.js – Extract Script tool: load scripts, folders, or .pfs/.xp3 archives directly and export AI-ready batches.
 import * as P from '../core/project.js';
 import { ARCHIVE_HANDLERS, detectArchive, getArchiveAcceptExts } from '../core/archives/index.js';
-import { BlobSource, memorySource } from '../core/io/source.js';
+import { createArchiveSource } from '../core/io/source.js';
 import { h, toast, toastError, copyText, download, withBusy, createProgressBox, collectDroppedItems, logOut, lsSet } from './dom.js';
 import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav, resolveScopeFids } from './state.js';
 import { confirmModal, openLogModal } from './modal.js';
@@ -30,7 +30,7 @@ export async function renderExtract(v) {
     // Check if user dropped a single archive (.pfs / .xp3)
     if (!isFolder && items.length === 1 && /\.(pfs(?:\.\d+)?|xp3)$/i.test(items[0].name)) {
       const f = items[0].file || items[0];
-      const src = f instanceof File ? BlobSource(f) : memorySource(new Uint8Array(await f.arrayBuffer()), items[0].name);
+      const src = createArchiveSource(f instanceof Blob ? f : new Uint8Array(await f.arrayBuffer()), items[0].name);
       const handler = await detectArchive(src);
       if (handler) {
         logOut(`Detected ${handler.label} archive "${items[0].name}" — inspecting scripts...`);

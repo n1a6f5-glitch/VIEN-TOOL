@@ -1,5 +1,5 @@
 // VIEN service worker – cache-first app shell, versioned. Bump VERSION on every release.
-const VERSION = 'vien-v3.0.0';
+const VERSION = 'vien-v3.0.1';
 const SHELL = [
   './', './index.html', './manifest.json', './app.js',
   './ui/styles.css', './ui/dom.js', './ui/state.js', './ui/modal.js',

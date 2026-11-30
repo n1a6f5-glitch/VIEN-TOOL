@@ -1,7 +1,7 @@
 // ui/batch.js – Streamlined AI Batch Export/Apply + Glossary JP=TL manager.
 import * as P from '../core/project.js';
 import { loadGls, sortGls } from '../core/util.js';
-import { fetchVndbCharacters, formatVndbDraft } from '../core/vndb.js';
+import { fetchVndb } from '../core/vndb.js';
 import { h, toast, toastError, copyText, withBusy, logOut, lsSet } from './dom.js';
 import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, renderNav } from './state.js';
 
@@ -135,8 +135,8 @@ export async function renderBatch(v) {
     class: 'btn sm',
     onclick: () => withBusy(vndbBtn, 'Fetching...', async () => {
       try {
-        const chars = await fetchVndbCharacters(vndbInp.value);
-        const draft = formatVndbDraft(chars);
+        const chars = await fetchVndb(vndbInp.value);
+        const draft = chars.filter(c => c.original && c.name).map(c => `${c.original}=${c.name}`).join('\n');
         glsBox.value = (glsBox.value.trim() ? glsBox.value.trim() + '\n' : '') + draft;
         logOut(`Fetched ${chars.length} characters from VNDB.`);
         toast(`Added ${chars.length} characters to draft`);
