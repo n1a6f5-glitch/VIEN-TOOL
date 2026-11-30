@@ -36,11 +36,18 @@ function splitVndbName(kf, rf){
   var hasDot=/[・]/.test(kf), hasSp=/[\s\u3000]/.test(kf);
   var kp=kf?kf.split(/[\s\u3000・]+/).filter(Boolean):[];
   if(kp.length==1&&rp.length<=1){ res.kanji_given=kf; res.romaji_given=rf; return res; }
-  if(kp.length==2&&rp.length==2){
-    res.romaji_given=rp[0]; res.romaji_family=rp[1];
-    if(hasDot&&!hasSp){ res.kanji_given=kp[0]; res.kanji_family=kp[1]; res.order='western'; }
-    else { res.kanji_family=kp[0]; res.kanji_given=kp[1]; res.order='japanese'; }
-    return res;
+  if(kp.length>=2&&rp.length>=2){
+    if(hasDot&&!hasSp&&kp.length===rp.length){
+      res.kanji_given=kp[0]; res.romaji_given=rp[0];
+      res.kanji_family=kp[kp.length-1]; res.romaji_family=rp[rp.length-1];
+      res.order='western';
+      return res;
+    }
+    if(kp.length==2&&rp.length==2){
+      res.romaji_given=rp[0]; res.romaji_family=rp[1];
+      res.kanji_family=kp[0]; res.kanji_given=kp[1]; res.order='japanese';
+      return res;
+    }
   }
   if(rp.length==2 && /[\u3040-\u30ff\u4e00-\u9fff]/.test(kf) && !hasDot) res.order='japanese'; else res.order='western';
   return res;
@@ -94,9 +101,24 @@ function buildGls(names,matches,existingGls){
   (names||[]).forEach(function(n){
     var m=matches[n]; if(!m||m.skip) return;
     var full=m.romaji_fullOut||'';
-    if(full&&!out[n]) out[n]=full;
+    var nClean=normStr(n).replace(/[\s\u3000・]+/g,'');
+    var gClean=normStr(m.kanji_given||'').replace(/[\s\u3000・]+/g,'');
+    if(gClean && nClean===gClean && m.romaji_given){
+      if(!out[n]) out[n]=m.romaji_given;
+    } else if(full && !out[n]) {
+      out[n]=full;
+    }
     if(m.kanji_given&&m.romaji_given&&!out[m.kanji_given]) out[m.kanji_given]=m.romaji_given;
     if(m.kanji_family&&m.romaji_family&&!out[m.kanji_family]) out[m.kanji_family]=m.romaji_family;
+  });
+  // Auto-resolve compound speakers like アキナ＆アズーリア when every part is known
+  (names||[]).forEach(function(n){
+    if(out[n] || !/[＆&]/.test(n)) return;
+    var parts=n.split(/[＆&]/).map(function(x){return x.trim();}).filter(Boolean);
+    if(parts.length>=2 && parts.every(function(pt){return !!out[pt];})){
+      var mapped=parts.map(function(pt){return out[pt];});
+      out[n]=mapped.length===2 ? (mapped[0]+' & '+mapped[1]) : (mapped.slice(0,-1).join(', ')+' & '+mapped[mapped.length-1]);
+    }
   });
   return out;
 }
