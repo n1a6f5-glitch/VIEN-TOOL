@@ -1,8 +1,7 @@
 // ui/batch.js – Translate hub: AI Batch (with Edit Prompt), Glossary (Scan Speakers + VNDB), and Editor & QC.
 import * as P from '../core/project.js';
 import { loadGls, sortGls } from '../core/util.js';
-import { fetchVndb, fetchVndbByUrl, matchVndb, buildGls } from '../core/vndb.js';
-import { isNarrationSpeaker, isChoiceSpeaker } from '../core/batch.js';
+import { fetchVndb, fetchVndbByUrl } from '../core/vndb.js';
 import { h, toast, toastError, copyText, withBusy, logOut, lsSet } from './dom.js';
 import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, renderNav } from './state.js';
 import { renderEditor } from './editor.js';
@@ -38,14 +37,7 @@ export async function renderTranslate(v) {
     });
 
     async function collectSpeakers() {
-      const all = files.length ? await P.listEntries(ctx.store, p.id, {}) : [];
-      const counts = new Map();
-      for (const e of all) {
-        const nm = (e.name || '').trim();
-        if (!nm || isNarrationSpeaker(nm) || isChoiceSpeaker(nm) || nm === 'Dialog') continue;
-        counts.set(nm, (counts.get(nm) || 0) + 1);
-      }
-      return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([nm]) => nm);
+      return files.length ? await P.scanSpeakerNames(ctx.store, p.id) : [];
     }
 
     const scanBtn = h('button', {
@@ -76,20 +68,18 @@ export async function renderTranslate(v) {
         try {
           const val = vndbInp.value.trim();
           const chars = /vndb\.org/i.test(val) ? await fetchVndbByUrl(val) : await fetchVndb(val);
-          const speakers = await collectSpeakers();
           const curObj = Object.fromEntries(loadGls(glsBox.value));
-          let merged = curObj;
-          if (speakers.length) {
-            const matched = matchVndb(speakers, chars);
-            merged = buildGls(speakers, matched, curObj);
-          } else {
+          p.glossary = curObj;
+          const res = await P.vndbGlossaryDraft(ctx.store, p.id, chars);
+          const merged = { ...res.draft };
+          if (!res.total) {
             for (const c of chars) {
               if (c.original && c.name && !merged[c.original]) merged[c.original] = c.name;
             }
           }
           glsBox.value = Object.entries(merged).map(([k, v2]) => `${k}=${v2}`).join('\n');
-          logOut(`VNDB: ${chars.length} karakter diambil & dicocokkan.`);
-          toast(`VNDB: ${chars.length} karakter dimuat`);
+          logOut(`VNDB: ${chars.length} karakter, ${res.matched}/${res.total} speaker cocok.`);
+          toast(`VNDB: ${res.matched}/${res.total} karakter cocok`);
         } catch (err) { toastError('VNDB gagal', err); }
       })
     }, 'Fetch VNDB');
