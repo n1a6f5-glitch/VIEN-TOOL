@@ -1,0 +1,13 @@
+{
+  "name": "vien-tool",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint core",
+    "test": "node tests/golden.mjs && node tests/ks-ref.mjs && node tests/artemis-ref.mjs && node tests/psb-ref.mjs && node tests/project.mjs && node tests/zip.mjs && node tests/archive.mjs"
+  },
+  "devDependencies": {
+    "eslint": "^9.17.0"
+  }
+}
