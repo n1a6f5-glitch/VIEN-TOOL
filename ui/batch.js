@@ -218,7 +218,7 @@ export async function renderTranslate(v) {
       undoAvail = !!(ctx.proj && ctx.proj.lastUndo && ctx.proj.lastUndo.items && ctx.proj.lastUndo.items.length);
       undoBtn.disabled = !undoAvail;
       if (r.applied) inBox.value = '';
-      const msg = `Applied ${r.applied}` + (r.missing.length ? `, ${r.missing.length} missing` : '') + (r.tagMismatch.length ? `, ${r.tagMismatch.length} tag warn` : '');
+      const msg = `Applied ${r.applied}` + (r.fixed ? `, ${r.fixed} auto-fixed` : '') + (r.flagged ? `, ${r.flagged} flagged` : '') + (r.unreadable.length ? `, ${r.unreadable.length} unreadable` : '');
       logOut(msg + '.');
       toast(msg);
       await renderNav();
