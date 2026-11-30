@@ -207,12 +207,11 @@ export async function renderTranslate(v) {
     })
   }, 'Undo');
 
-  const applyBtn = h('button', {
-    class: 'btn primary', disabled: !files.length,
-    onclick: () => withBusy(applyBtn, 'Applying...', async () => {
-      const txt = inBox.value.trim();
-      if (!txt) return toast('Tempel hasil terjemahan dulu');
-      const r = await P.applyBatch(ctx.store, p.id, txt);
+  async function runApply(txt, btn) {
+    const trimmed = String(txt || '').trim();
+    if (!trimmed) return toast('Tempel hasil terjemahan dulu');
+    await withBusy(btn, 'Applying...', async () => {
+      const r = await P.applyBatch(ctx.store, p.id, trimmed);
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, p.id);
       undoAvail = !!(ctx.proj && ctx.proj.lastUndo && ctx.proj.lastUndo.items && ctx.proj.lastUndo.items.length);
@@ -222,7 +221,29 @@ export async function renderTranslate(v) {
       logOut(msg + '.');
       toast(msg);
       await renderNav();
-    })
+    });
+  }
+
+  const pasteApplyBtn = h('button', {
+    class: 'btn primary', disabled: !files.length,
+    onclick: async () => {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.readText) {
+          return toast('Browser tidak mendukung baca clipboard otomatis, tempel manual ke kotak');
+        }
+        const clip = await navigator.clipboard.readText();
+        if (!clip || !clip.trim()) return toast('Clipboard kosong');
+        inBox.value = clip;
+        await runApply(clip, pasteApplyBtn);
+      } catch (err) {
+        toastError('Gagal baca clipboard (izinkan akses clipboard)', err);
+      }
+    }
+  }, 'Paste & Apply');
+
+  const applyBtn = h('button', {
+    class: 'btn', disabled: !files.length,
+    onclick: () => runApply(inBox.value, applyBtn)
   }, 'Apply');
 
   v.append(
@@ -240,7 +261,7 @@ export async function renderTranslate(v) {
         h('div', { class: 'panel-head' }, h('span', {}, 'Apply Output'), undoBtn),
         h('div', { class: 'panel-body' },
           inBox,
-          h('div', { class: 'btn-row' }, applyBtn)
+          h('div', { class: 'btn-row' }, pasteApplyBtn, applyBtn)
         )
       )
     )

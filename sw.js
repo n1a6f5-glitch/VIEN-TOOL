@@ -1,5 +1,5 @@
 // VIEN service worker – network-first for app shell (fresh updates automatically, offline cache fallback).
-const VERSION = 'vien-v3.2.5';
+const VERSION = 'vien-v3.2.6';
 const SHELL = [
   './', './index.html', './manifest.json', './app.js',
   './ui/styles.css', './ui/dom.js', './ui/state.js', './ui/modal.js',
@@ -38,3 +38,5 @@ self.addEventListener('fetch', e => {
       .catch(() => caches.match(e.request, { ignoreSearch: true }))
   );
 });
+
+self.addEventListener('message', e => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });

@@ -56,13 +56,42 @@ $('#con-clear').onclick = () => clearConsole();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   } catch (e) { /* ignore */ }
 
+  const updBtn = $('#upd-btn');
+  let pendingSw = null;
+  function showUpdate(sw) {
+    pendingSw = sw || pendingSw;
+    if (updBtn) updBtn.hidden = false;
+  }
+  if (updBtn) {
+    updBtn.onclick = () => {
+      if (pendingSw && pendingSw.state === 'installed') {
+        pendingSw.postMessage({ type: 'SKIP_WAITING' });
+      }
+      location.reload();
+    };
+  }
+
   if ('serviceWorker' in navigator) {
+    const hadCtrl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadCtrl) showUpdate(null);
+    });
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-      .then(reg => reg.update().catch(() => {}))
+      .then(reg => {
+        if (reg.waiting && hadCtrl) showUpdate(reg.waiting);
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(nw);
+          });
+        });
+        reg.update().catch(() => {});
+      })
       .catch(() => {});
   }
 
   await ensureWorkspace();
-  logOut('VIEN v3.2.0 ready.');
+  logOut('VIEN v3.2.6 ready.');
   await render();
 })();

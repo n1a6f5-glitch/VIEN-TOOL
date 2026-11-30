@@ -623,6 +623,9 @@ function readExistingLangTranslation(entry, astLang){
   return { text: existingText, name: existingName };
 }
 
+function stripAstRuby(s){
+  return String(s || '').replace(/\[\/?ruby(?:\s+[^\]]*)?\]/gi, '');
+}
 function extractFromAst(scriptText,sg,opts){
   var astLang = normAstLang(opts);
   var roots=luaParseDocument(scriptText);
@@ -655,7 +658,8 @@ function extractFromAst(scriptText,sg,opts){
     var e=entries[idx];
     var rawName=e.isSelect ? 'Choice' : (e.names.length?e.names.join(' / '):'Narasi');
     var name=e.isSelect ? 'Choice' : (sg.length?applyGls(rawName,sg):rawName);
-    var dialog=sg.length?applyGls(e.message,sg):e.message;
+    var cleanMsg=stripAstRuby(e.message);
+    var dialog=sg.length?applyGls(cleanMsg,sg):cleanMsg;
     dialog=dialog.split('\r\n').join('<BR>');
     var mt=maskTxtTags(dialog);
     tagStore[idx]={tl:mt.tl,nameCount:e.names.length,isSelect:e.isSelect};
@@ -664,7 +668,7 @@ function extractFromAst(scriptText,sg,opts){
     if(astLang !== 'ja'){
       var existing = readExistingLangTranslation(e, astLang);
       if(existing && existing.text && existing.text.trim()){
-        var exDlg = existing.text.split('\r\n').join('<BR>');
+        var exDlg = stripAstRuby(existing.text).split('\r\n').join('<BR>');
         var exMt = maskTxtTags(exDlg);
         initialTranslations[idx] = { tgt: exMt.masked, tgtName: existing.name || '' };
         hasInit = true;

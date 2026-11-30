@@ -233,4 +233,14 @@ t('ast: non-dialog .ast without text={ exports verbatim without error', () => {
   assert.equal(A.repackAst(brand, ex.tagStore, {}, 0, '\r\n', false, { astLang: 'en' }), brand);
 });
 
+
+t('ast: strips [ruby]...[/ruby] on extract while keeping non-ruby tags intact', () => {
+  const s = 'ast={\ntext={\n[1]={ ja={ {"教室の隅っこに", {"ruby", text="さん"}, "三", {"/ruby"}, {"ruby", text="じょう"}, "条", {"/ruby"}, {"ruby", text="ゆず"}, "柚", {"/ruby"}, {"ruby", text="こ"}, "子", {"/ruby"}, {"vo", file="a.ogg"}, "がいる。"} } },\n},\n}\n';
+  const ex = A.extractFromAst(s, []);
+  assert.equal(ex.lines[0], '[0|Narasi] 教室の隅っこに三条柚子<T1>がいる。');
+  const out = A.repackAst(s, ex.tagStore, { 0: ['Narasi', 'Di pojok kelas ada Sanjou Yuzuko<T1>.'] }, 0, '\n', false);
+  assert.ok(out.includes('Sanjou Yuzuko'));
+  assert.ok(out.includes('"vo",') || out.includes('"vo",file="a.ogg"'));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
