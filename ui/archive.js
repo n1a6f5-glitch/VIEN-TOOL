@@ -1,6 +1,6 @@
-// ui/archive.js – Archive tool: inspect .pfs / .xp3, extract to ZIP or send scripts to Extract, and pack folders/workspace.
+// ui/archive.js – Clean Archive inspector, extractor, and folder packer (.pfs / .xp3).
 import * as P from '../core/project.js';
-import { ARCHIVE_HANDLERS, ARCHIVE_PACK_TARGETS, detectArchive, packByTargetId, getArchiveAcceptExts } from '../core/archives/index.js';
+import { ARCHIVE_PACK_TARGETS, detectArchive, packByTargetId, getArchiveAcceptExts } from '../core/archives/index.js';
 import { createArchiveSource } from '../core/io/source.js';
 import { zip } from '../core/zip.js';
 import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut } from './dom.js';
@@ -28,35 +28,28 @@ export async function renderArchive(v) {
     const src = createArchiveSource(file instanceof Blob ? file : new Uint8Array(await file.arrayBuffer()), file.name);
     const handler = await detectArchive(src);
     if (!handler) {
-      toast('Unsupported archive format');
-      logOut(`[ERR] Unsupported archive: ${file.name}`);
+      toast('Format arsip tidak didukung');
+      logOut(`[ERR] Format tidak didukung: ${file.name}`);
       return;
     }
     const info = await handler.inspect(src);
     ctx.activeArchive = { name: file.name, handler, entries: info.entries, source: src, meta: info.meta };
-    logOut(`Opened ${file.name} (${handler.label}): ${info.entries.length} entries.`);
+    logOut(`Arsip dibuka: ${file.name} (${handler.label}, ${info.entries.length} file).`);
     await render();
   }
 
   const arcInp = h('input', {
-    type: 'file',
-    accept: getArchiveAcceptExts(),
-    hidden: true,
+    type: 'file', accept: getArchiveAcceptExts(), hidden: true,
     onchange: () => {
-      const f = arcInp.files[0];
-      arcInp.value = '';
-      if (f) loadArchiveFile(f).catch(e => toastError('Open archive failed', e));
+      const f = arcInp.files[0]; arcInp.value = '';
+      if (f) loadArchiveFile(f).catch(e => toastError('Gagal buka arsip', e));
     }
   });
 
   const folderPackInp = h('input', {
-    type: 'file',
-    webkitdirectory: true,
-    multiple: true,
-    hidden: true,
+    type: 'file', webkitdirectory: true, multiple: true, hidden: true,
     onchange: async () => {
-      const list = [...folderPackInp.files];
-      folderPackInp.value = '';
+      const list = [...folderPackInp.files]; folderPackInp.value = '';
       if (!list.length) return;
       const pb = createProgressBox('Packing folder');
       progHolder.replaceChildren(pb.box);
@@ -69,54 +62,47 @@ export async function renderArchive(v) {
         }
         const res = await packByTargetId(packSel.value, entries, { onProgress: p => pb.update(p.index, p.total, p.path) });
         download(res.defaultName, res.bytes);
-        logOut(`Packed ${entries.length} files from folder into ${res.defaultName} (${fmtSize(res.bytes.length)}).`);
-      } catch (err) { toastError('Pack failed', err); }
+        logOut(`Packed ${entries.length} file ke ${res.defaultName} (${fmtSize(res.bytes.length)}).`);
+      } catch (err) { toastError('Pack gagal', err); }
     }
   });
 
   const pathInp = h('input', {
-    class: 'inp grow',
-    readOnly: true,
-    placeholder: 'Select or drop an archive (' + ARCHIVE_HANDLERS.map(a => a.exts.join(', ')).join(', ') + ')...',
-    value: ctx.activeArchive ? `${ctx.activeArchive.name} (${ctx.activeArchive.handler.label}, ${ctx.activeArchive.entries.length} files)` : ''
+    class: 'inp grow', readOnly: true,
+    placeholder: 'Pilih atau drag file arsip (.pfs, .pfs.000, .xp3) ke sini...',
+    value: ctx.activeArchive ? `${ctx.activeArchive.name} (${ctx.activeArchive.handler.label}, ${ctx.activeArchive.entries.length} file)` : ''
   });
-
-  const drop = h('div', {
-    class: 'drop-box',
-    onclick: () => arcInp.click(),
-    ondragover: e => { e.preventDefault(); drop.classList.add('over'); },
-    ondragleave: () => drop.classList.remove('over'),
-    ondrop: async e => {
-      e.preventDefault();
-      drop.classList.remove('over');
-      const { items } = await collectDroppedItems(e.dataTransfer);
-      if (items.length && items[0].file) await loadArchiveFile(items[0].file).catch(err => toastError('Open failed', err));
-    }
-  },
-    h('div', {},
-      h('div', { style: 'font-weight:600' }, 'Drop .pfs or .xp3 archive here'),
-      h('div', { class: 'dim' }, 'Supported: ' + ARCHIVE_HANDLERS.map(a => `${a.label} (${a.exts.join(' ')})`).join(' · '))
-    ),
-    h('span', { class: 'badge' }, ctx.activeArchive ? `${ctx.activeArchive.entries.length} files` : 'No archive')
-  );
 
   const packSel = h('select', { class: 'inp' },
     ...ARCHIVE_PACK_TARGETS.map(t => h('option', { value: t.id }, `Target: ${t.label}`))
   );
 
-  const packFolderBtn = h('button', { class: 'btn', onclick: () => folderPackInp.click() }, 'Pack Folder...');
-
-  const stack = h('div', { class: 'form-stack' },
+  const stack = h('div', {
+    class: 'form-stack',
+    ondragover: e => { e.preventDefault(); pathInp.style.borderColor = '#fafafa'; },
+    ondragleave: () => { pathInp.style.borderColor = ''; },
+    ondrop: async e => {
+      e.preventDefault(); pathInp.style.borderColor = '';
+      const { items } = await collectDroppedItems(e.dataTransfer);
+      if (items.length && items[0].file) await loadArchiveFile(items[0].file).catch(err => toastError('Gagal buka', err));
+    }
+  },
     h('div', { class: 'field-group' },
-      h('label', { class: 'field-label' }, 'Archive File (.pfs / .xp3)'),
+      h('label', { class: 'field-label' }, 'File Arsip (.pfs / .xp3)'),
       h('div', { class: 'input-row' },
         pathInp,
-        h('button', { class: 'btn primary', onclick: () => arcInp.click() }, 'Open Archive'),
+        h('button', { class: 'btn primary', onclick: () => arcInp.click() }, 'File'),
         arcInp
       )
     ),
-    drop,
-    h('div', { class: 'btn-row' }, packSel, packFolderBtn, folderPackInp),
+    h('div', { class: 'field-group' },
+      h('label', { class: 'field-label' }, 'Pack Folder ke Arsip'),
+      h('div', { class: 'btn-row' },
+        packSel,
+        h('button', { class: 'btn', onclick: () => folderPackInp.click() }, 'Pilih Folder & Pack'),
+        folderPackInp
+      )
+    ),
     progHolder
   );
   v.append(stack);
@@ -126,7 +112,7 @@ export async function renderArchive(v) {
 
   const filterInp = h('input', {
     class: 'inp grow',
-    placeholder: 'Filter archive paths (e.g. .ast, scenario/)...',
+    placeholder: 'Filter path (mis. .ast, scenario/)...',
     oninput: () => { filterText = filterInp.value.trim().toLowerCase(); paintTable(); }
   });
 
@@ -134,25 +120,24 @@ export async function renderArchive(v) {
     class: 'btn primary',
     onclick: () => withBusy(extractAllBtn, 'Extracting...', async () => {
       const list = filterText ? arc.entries.filter(e => e.path.toLowerCase().includes(filterText)) : arc.entries;
-      const pb = createProgressBox('Extracting archive to ZIP');
+      const pb = createProgressBox('Extract ke ZIP');
       progHolder.replaceChildren(pb.box);
       const out = [];
       for (let i = 0; i < list.length; i++) {
         pb.update(i + 1, list.length, list[i].path);
-        const bytes = await arc.handler.extract(arc.source, list[i]);
-        out.push({ name: list[i].path, data: bytes });
+        out.push({ name: list[i].path, data: await arc.handler.extract(arc.source, list[i]) });
       }
       download(`${arc.name}-extracted.zip`, zip(out), 'application/zip');
-      logOut(`Extracted ${out.length} files from ${arc.name} to ZIP.`);
+      logOut(`Extracted ${out.length} file dari ${arc.name}.`);
     })
-  }, 'Extract Filtered (.zip)');
+  }, 'Extract (.zip)');
 
   const sendScriptsBtn = h('button', {
     class: 'btn',
     onclick: () => withBusy(sendScriptsBtn, 'Loading...', async () => {
       const scripts = arc.entries.filter(e => SCRIPT_RE.test(e.path));
-      if (!scripts.length) return toast('No scripts found in archive');
-      const pb = createProgressBox('Sending scripts to Extract');
+      if (!scripts.length) return toast('Tidak ada script di arsip');
+      const pb = createProgressBox('Memuat script');
       progHolder.replaceChildren(pb.box);
       const items = [];
       for (let i = 0; i < scripts.length; i++) {
@@ -161,37 +146,30 @@ export async function renderArchive(v) {
       }
       const { txtHint } = getEnginePrefs();
       const sum = await P.importFolderBatch(ctx.store, ctx.proj.id, items, {
-        txtHint,
-        scnLang: S.scnLang,
-        astLang: S.astLang,
-        onDuplicate: 'update',
+        txtHint, scnLang: S.scnLang, astLang: S.astLang, onDuplicate: 'update',
         onProgress: p => pb.update(p.index, p.total, p.path)
       });
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      logOut(`Sent ${scripts.length} scripts from ${arc.name} to workspace (${sum.totalEntries} lines).`);
+      logOut(`Dimuat ${scripts.length} script ke workspace (${sum.totalEntries} baris).`);
       S.tool = 'extract';
       await render();
     })
-  }, 'Send Scripts to Extract');
+  }, 'Kirim Script ke Extract');
 
   const tbody = h('tbody');
   function paintTable() {
     const list = filterText ? arc.entries.filter(e => e.path.toLowerCase().includes(filterText)) : arc.entries;
-    const shown = list.slice(0, 300);
-    tbody.replaceChildren(...shown.map(e => h('tr', {},
+    tbody.replaceChildren(...list.slice(0, 300).map(e => h('tr', {},
       h('td', { class: 'mono' }, e.path),
       h('td', {}, e.encrypted ? h('span', { class: 'badge err' }, 'Encrypted') : (SCRIPT_RE.test(e.path) ? h('span', { class: 'badge ok' }, 'Script') : h('span', { class: 'badge' }, 'Asset'))),
       h('td', { class: 'mono' }, fmtSize(e.size || 0)),
       h('td', { style: 'text-align:right' },
         h('button', {
-          class: 'btn sm',
-          disabled: !!e.encrypted,
+          class: 'btn sm', disabled: !!e.encrypted,
           onclick: async () => {
-            try {
-              const bytes = await arc.handler.extract(arc.source, e);
-              download(e.path.split('/').pop(), bytes);
-            } catch (err) { toastError('Extract failed', err); }
+            try { download(e.path.split('/').pop(), await arc.handler.extract(arc.source, e)); }
+            catch (err) { toastError('Extract gagal', err); }
           }
         }, 'Extract')
       )

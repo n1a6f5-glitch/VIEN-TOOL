@@ -23,13 +23,7 @@ function renderSrcTokens(src) {
 export async function renderEditor(v) {
   const files = await P.listFiles(ctx.store, ctx.proj.id);
   const p = ctx.proj;
-  if (!files.length) {
-    v.append(
-      h('p', { class: 'section-desc' }, 'No scripts loaded yet. Load your scripts in Extract Script first.'),
-      h('button', { class: 'btn primary', onclick: () => { S.tool = 'extract'; render(); } }, 'Go to Extract Script')
-    );
-    return;
-  }
+
 
   const scopeSel = buildScopeSelect(files, () => { S.page = 1; render(); });
   const fids = resolveScopeFids(files);

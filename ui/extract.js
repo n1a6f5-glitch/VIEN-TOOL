@@ -1,6 +1,6 @@
-// ui/extract.js – Extract Script tool: load scripts, folders, or .pfs/.xp3 archives directly and export AI-ready batches.
+// ui/extract.js – Clean Extract Script tool (no cluttered boxes, TRex-style flat inputs).
 import * as P from '../core/project.js';
-import { ARCHIVE_HANDLERS, detectArchive, getArchiveAcceptExts } from '../core/archives/index.js';
+import { detectArchive, getArchiveAcceptExts } from '../core/archives/index.js';
 import { createArchiveSource } from '../core/io/source.js';
 import { h, toast, toastError, copyText, download, withBusy, createProgressBox, collectDroppedItems, logOut, lsSet } from './dom.js';
 import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav, resolveScopeFids } from './state.js';
@@ -16,38 +16,34 @@ function stripTopFolder(p) {
 
 export async function renderExtract(v) {
   const files = await P.listFiles(ctx.store, ctx.proj.id);
-  const pathBox = h('input', {
+  const progHolder = h('div');
+
+  const pathInp = h('input', {
     class: 'inp grow',
     readOnly: true,
-    placeholder: 'Drop script files (.ast, .scn, .ks, .txt, .json), a folder, or an archive (.pfs, .xp3)...',
-    value: files.length ? `${files.length} script files loaded in workspace` : ''
+    placeholder: 'Pilih atau drag folder / file script (.ast, .scn, .ks, .pfs, .xp3) ke sini...',
+    value: files.length ? `${files.length} file dimuat (${ctx.proj.stats ? ctx.proj.stats.total : 0} baris)` : ''
   });
-
-  const progHolder = h('div');
 
   async function importItems(items, isFolder = false) {
     if (!items.length) return;
-    // Check if user dropped a single archive (.pfs / .xp3)
     if (!isFolder && items.length === 1 && /\.(pfs(?:\.\d+)?|xp3)$/i.test(items[0].name)) {
       const f = items[0].file || items[0];
       const src = createArchiveSource(f instanceof Blob ? f : new Uint8Array(await f.arrayBuffer()), items[0].name);
       const handler = await detectArchive(src);
       if (handler) {
-        logOut(`Detected ${handler.label} archive "${items[0].name}" — inspecting scripts...`);
+        logOut(`Membuka arsip ${handler.label}: ${items[0].name}...`);
         const info = await handler.inspect(src);
         const scriptEntries = info.entries.filter(e => SCRIPT_EXT_RE.test(e.path));
         if (!scriptEntries.length) {
-          logOut(`No script files (.ast/.scn/.ks/.txt/.json) found inside ${items[0].name}.`);
-          toast('No scripts in archive');
-          return;
+          logOut(`Tidak ada file script di dalam ${items[0].name}.`);
+          return toast('Tidak ada script di arsip');
         }
         const extracted = [];
-        for (let i = 0; i < scriptEntries.length; i++) {
-          const ent = scriptEntries[i];
-          const bytes = await handler.extract(src, ent);
-          extracted.push({ name: ent.path.split('/').pop(), path: ent.path, bytes });
+        for (const ent of scriptEntries) {
+          extracted.push({ name: ent.path.split('/').pop(), path: ent.path, bytes: await handler.extract(src, ent) });
         }
-        logOut(`Extracted ${extracted.length} scripts from ${items[0].name}. Parsing...`);
+        logOut(`Mengekstrak ${extracted.length} script dari ${items[0].name}...`);
         await runImport(extracted);
         return;
       }
@@ -57,9 +53,8 @@ export async function renderExtract(v) {
 
   async function runImport(items) {
     const { txtHint } = getEnginePrefs();
-    const pb = createProgressBox('Extracting scripts');
+    const pb = createProgressBox('Mengekstrak script');
     progHolder.replaceChildren(pb.box);
-    const ac = new AbortController();
     const t0 = performance.now();
     try {
       const sum = await P.importFolderBatch(ctx.store, ctx.proj.id, items, {
@@ -69,18 +64,16 @@ export async function renderExtract(v) {
         astLang: S.astLang,
         onDuplicate: 'update',
         dryRun: false,
-        signal: ac.signal,
         onProgress: p => pb.update(p.index, p.total, p.path)
       });
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      ctx.lastSummary = sum;
       const ms = (performance.now() - t0).toFixed(0);
-      logOut(`Extract complete in ${ms}ms: +${sum.importedFiles} new, ${sum.updatedFiles} updated, ${sum.totalEntries} lines (${sum.warnCount} warn, ${sum.errorCount} err).`);
-      toast(`Loaded ${sum.totalEntries} lines`);
+      logOut(`Selesai dalam ${ms}ms: +${sum.importedFiles} baru, ${sum.updatedFiles} diperbarui, ${sum.totalEntries} baris (${sum.warnCount} warn, ${sum.errorCount} err).`);
+      toast(`${sum.totalEntries} baris dimuat`);
       await render();
     } catch (err) {
-      toastError('Extract failed', err);
+      toastError('Extract gagal', err);
       await renderNav();
     }
   }
@@ -93,8 +86,7 @@ export async function renderExtract(v) {
     onchange: () => {
       const list = [...fileInp.files];
       fileInp.value = '';
-      if (!list.length) return;
-      importItems(list.map(f => ({ name: f.name, path: f.name, file: f })), false);
+      if (list.length) importItems(list.map(f => ({ name: f.name, path: f.name, file: f })), false);
     }
   });
 
@@ -110,8 +102,7 @@ export async function renderExtract(v) {
         file: f
       }));
       dirInp.value = '';
-      if (!list.length) return;
-      importItems(list, true);
+      if (list.length) importItems(list, true);
     }
   });
 
@@ -140,42 +131,19 @@ export async function renderExtract(v) {
     onchange: () => { S.tagless = taglessChk.checked; lsSet('vien.tagless', S.tagless ? '1' : '0'); }
   });
 
-  const dropBox = h('div', {
-    class: 'drop-box',
-    onclick: () => fileInp.click(),
-    ondragover: e => { e.preventDefault(); dropBox.classList.add('over'); },
-    ondragleave: () => dropBox.classList.remove('over'),
-    ondrop: async e => {
-      e.preventDefault();
-      dropBox.classList.remove('over');
-      const { items, isFolder } = await collectDroppedItems(e.dataTransfer);
-      await importItems(items, isFolder);
-    }
-  },
-    h('div', {},
-      h('div', { style: 'font-weight:600' }, 'Drop script folder, script files, or .pfs / .xp3 archive'),
-      h('div', { class: 'dim' }, 'Supported: ' + ARCHIVE_HANDLERS.map(a => a.exts.join(' ')).join(' · ') + ' · .ast · .scn · .ks · .txt · .json')
-    ),
-    h('span', { class: 'badge' }, files.length ? `${files.length} loaded` : 'Empty')
-  );
-
   const exportTxtBtn = h('button', {
     class: 'btn primary',
     disabled: !files.length,
     onclick: () => withBusy(exportTxtBtn, 'Exporting...', async () => {
       const fids = resolveScopeFids(files);
       const b = await P.exportBatch(ctx.store, ctx.proj.id, {
-        fids,
-        status: 'all',
-        from: 1,
-        count: 999999,
-        tagless: S.tagless,
+        fids, status: 'all', from: 1, count: 999999, tagless: S.tagless,
         promptLang: S.lang === 'en' ? 'en' : 'id'
       });
       download(`${ctx.proj.name || 'vien'}-extracted.txt`, b.text, 'text/plain;charset=utf-8');
-      logOut(`Exported ${b.count} extracted lines to .txt (${S.tagless ? 'edge tags stripped' : 'tags kept'}).`);
+      logOut(`Exported ${b.count} baris ke .txt.`);
     })
-  }, 'Export All Lines (.txt)');
+  }, 'Extract (.txt)');
 
   const copyPromptBtn = h('button', {
     class: 'btn',
@@ -183,16 +151,12 @@ export async function renderExtract(v) {
     onclick: () => withBusy(copyPromptBtn, 'Copying...', async () => {
       const fids = resolveScopeFids(files);
       const b = await P.exportBatch(ctx.store, ctx.proj.id, {
-        fids,
-        status: 'todo',
-        from: 1,
-        count: ctx.proj.settings.batchSize || 300,
-        tagless: S.tagless,
+        fids, status: 'todo', from: 1, count: ctx.proj.settings.batchSize || 300, tagless: S.tagless,
         promptLang: S.lang === 'en' ? 'en' : 'id'
       });
-      if (!b.count) return toast('No untranslated lines');
+      if (!b.count) return toast('Semua baris sudah diterjemahkan');
       await copyText(b.text, `Copied ${b.count} lines + prompt`);
-      logOut(`Copied AI batch (${b.count} untranslated lines, #${b.firstId}–#${b.lastId}).`);
+      logOut(`Disalin batch AI: ${b.count} baris (#${b.firstId}–#${b.lastId}).`);
     })
   }, 'Copy AI Batch');
 
@@ -200,67 +164,70 @@ export async function renderExtract(v) {
     class: 'btn',
     disabled: !files.length,
     onclick: () => withBusy(reparseBtn, 'Re-parsing...', async () => {
-      const pb = createProgressBox('Re-parsing stored scripts');
+      const pb = createProgressBox('Re-parsing');
       progHolder.replaceChildren(pb.box);
       const r = await P.reparseStoredFiles(ctx.store, ctx.proj.id, {
-        scnLang: S.scnLang,
-        astLang: S.astLang,
+        scnLang: S.scnLang, astLang: S.astLang,
         onProgress: p => pb.update(p.index, p.total, p.name)
       });
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      logOut(`Re-parsed ${r.updatedFiles} files (+${r.addedLines} new entries, ${r.keptLines} translations preserved).`);
+      logOut(`Re-parse ${r.updatedFiles} file (+${r.addedLines} baris baru, ${r.keptLines} TL dipertahankan).`);
       await render();
     })
-  }, 'Re-parse with Current Lang');
+  }, 'Re-parse');
 
   const clearBtn = h('button', {
     class: 'btn danger',
     disabled: !files.length,
     onclick: async () => {
       const ok = await confirmModal({
-        title: 'Clear Workspace Files',
-        message: `Remove all ${files.length} script files and translations from "${ctx.proj.name}"?`,
-        confirmLabel: 'Delete All',
+        title: 'Hapus Semua File',
+        message: `Hapus ${files.length} file script dan terjemahannya dari workspace?`,
+        confirmLabel: 'Hapus',
         danger: true
       });
       if (!ok) return;
-      await withBusy(clearBtn, 'Deleting...', async () => {
+      await withBusy(clearBtn, 'Menghapus...', async () => {
         await P.removeAllFiles(ctx.store, ctx.proj.id);
         markQcDirty();
         ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-        logOut(`Cleared all ${files.length} files from workspace.`);
+        logOut(`Semua ${files.length} file dihapus.`);
         await render();
       });
     }
-  }, 'Clear All');
+  }, 'Clear');
 
-  const stack = h('div', { class: 'form-stack' },
+  const dropZone = h('div', {
+    class: 'form-stack',
+    ondragover: e => { e.preventDefault(); pathInp.style.borderColor = '#fafafa'; },
+    ondragleave: () => { pathInp.style.borderColor = ''; },
+    ondrop: async e => {
+      e.preventDefault();
+      pathInp.style.borderColor = '';
+      const { items, isFolder } = await collectDroppedItems(e.dataTransfer);
+      await importItems(items, isFolder);
+    }
+  },
     h('div', { class: 'field-group' },
-      h('label', { class: 'field-label' }, 'Source Scripts / Folder / Archive'),
+      h('label', { class: 'field-label' }, 'Folder / File Script atau Arsip (.ast, .scn, .ks, .pfs, .xp3)'),
       h('div', { class: 'input-row' },
-        pathBox,
+        pathInp,
         h('button', { class: 'btn', onclick: () => fileInp.click() }, 'File'),
         h('button', { class: 'btn', onclick: () => dirInp.click() }, 'Folder'),
         fileInp, dirInp
       )
     ),
-    dropBox,
     h('div', { class: 'check-row' },
       astLangSel,
       scnLangSel,
-      h('label', { class: 'chk', title: 'Strip leading/trailing <T#> tags for cleaner AI output (auto-reattached on apply)' }, taglessChk, 'Strip edge <T#> tags for AI')
+      h('label', { class: 'chk' }, taglessChk, 'Strip edge <T#> tags untuk AI')
     ),
-    h('div', { class: 'btn-row' },
-      exportTxtBtn,
-      copyPromptBtn,
-      reparseBtn,
-      clearBtn
-    ),
+    h('div', { class: 'btn-row' }, exportTxtBtn, copyPromptBtn, reparseBtn, clearBtn),
     progHolder
   );
 
-  v.append(stack);
+  v.append(dropZone);
 
   if (files.length) {
     const tbody = h('tbody', {}, ...files.map(f => {
@@ -277,7 +244,7 @@ export async function renderExtract(v) {
             await P.removeFile(ctx.store, f.id);
             markQcDirty();
             ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-            logOut(`Removed ${f.path || f.name}.`);
+            logOut(`Dihapus: ${f.path || f.name}.`);
             await render();
           } }, '×')
         )
@@ -286,7 +253,7 @@ export async function renderExtract(v) {
     v.append(
       h('div', { class: 'tbl-wrap', style: 'margin-top:16px;max-width:980px' },
         h('table', {},
-          h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Format'), h('th', {}, 'Translated'), h('th', { style: 'text-align:right' }, 'Actions'))),
+          h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Format'), h('th', {}, 'Translated'), h('th', { style: 'text-align:right' }, 'Action'))),
           tbody
         )
       )

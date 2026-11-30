@@ -8,20 +8,14 @@ import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, render
 export async function renderBatch(v) {
   const files = await P.listFiles(ctx.store, ctx.proj.id);
   const p = ctx.proj;
-  if (!files.length) {
-    v.append(
-      h('p', { class: 'section-desc' }, 'No scripts loaded yet. Load your scripts in Extract Script first.'),
-      h('button', { class: 'btn primary', onclick: () => { S.tool = 'extract'; render(); } }, 'Go to Extract Script')
-    );
-    return;
-  }
+
 
   let curBatch = null;
   let undoAvail = await P.hasUndo(ctx.store, p.id);
 
   const scopeSel = buildScopeSelect(files, () => { S.batchFrom = null; render(); });
   const fids = resolveScopeFids(files);
-  const firstEntry = await P.getFirstEntryInScope(ctx.store, p.id, { fids, status: S.batchStatus || undefined });
+  const firstEntry = files.length ? await P.getFirstEntryInScope(ctx.store, p.id, { fids, status: S.batchStatus || undefined }) : null;
   if (S.batchFrom == null) S.batchFrom = firstEntry ? firstEntry.gid : 1;
 
   const statusSel = h('select', {
@@ -77,9 +71,10 @@ export async function renderBatch(v) {
     logOut(`Generated AI batch: ${b.count} lines (#${b.firstId}–#${b.lastId}).`);
   }
 
-  const genBtn = h('button', { class: 'btn primary', onclick: () => buildAndCopy(parseInt(fromInp.value, 10) || 1) }, 'Generate & Copy');
+  const genBtn = h('button', { class: 'btn primary', disabled: !files.length, onclick: () => buildAndCopy(parseInt(fromInp.value, 10) || 1) }, 'Generate & Copy');
   const nextBtn = h('button', {
     class: 'btn',
+    disabled: !files.length,
     onclick: async () => {
       const nextFrom = curBatch && curBatch.nextFrom ? curBatch.nextFrom : ((parseInt(fromInp.value, 10) || 1) + (parseInt(sizeInp.value, 10) || 300));
       fromInp.value = nextFrom;
@@ -105,6 +100,7 @@ export async function renderBatch(v) {
 
   const applyBtn = h('button', {
     class: 'btn primary',
+    disabled: !files.length,
     onclick: () => withBusy(applyBtn, 'Applying...', async () => {
       const txt = inBox.value.trim();
       if (!txt) return toast('Paste translated lines first');
