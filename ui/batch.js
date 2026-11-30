@@ -1,6 +1,21 @@
 // ui/batch.js – Translate hub: AI Batch (with Edit Prompt), Glossary (Scan Speakers + VNDB), and Editor & QC.
 import * as P from '../core/project.js';
-import { loadGls, sortGls } from '../core/util.js';
+import { sortGls } from '../core/util.js';
+
+function parseGlossaryText(txt) {
+  const obj = {};
+  for (const rawLine of String(txt || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    let sep = line.indexOf('=');
+    if (sep < 0) sep = line.indexOf('\t');
+    if (sep <= 0) continue;
+    const k = line.slice(0, sep).trim();
+    const v = line.slice(sep + 1).trim();
+    if (k) obj[k] = v;
+  }
+  return obj;
+}
 import { fetchVndb, fetchVndbByUrl } from '../core/vndb.js';
 import { h, toast, toastError, copyText, withBusy, logOut, lsSet } from './dom.js';
 import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, renderNav } from './state.js';
@@ -45,13 +60,12 @@ export async function renderTranslate(v) {
       disabled: !files.length,
       onclick: () => withBusy(scanBtn, 'Scanning...', async () => {
         const speakers = await collectSpeakers();
-        const cur = loadGls(glsBox.value);
-        const existingKeys = new Set(cur.map(([k]) => k));
+        const curObj = parseGlossaryText(glsBox.value);
         const added = [];
         for (const spk of speakers) {
-          if (!existingKeys.has(spk)) {
+          if (!(spk in curObj)) {
             added.push(`${spk}=`);
-            existingKeys.add(spk);
+            curObj[spk] = '';
           }
         }
         if (!added.length) return toast(`Semua ${speakers.length} nama karakter sudah ada di glossary`);
@@ -67,9 +81,10 @@ export async function renderTranslate(v) {
       onclick: () => withBusy(vndbBtn, 'Fetching...', async () => {
         try {
           const val = vndbInp.value.trim();
+          if (!val) return toast('Isi VNDB ID atau URL dulu (mis. v17)');
           const chars = /vndb\.org/i.test(val) ? await fetchVndbByUrl(val) : await fetchVndb(val);
-          const curObj = Object.fromEntries(loadGls(glsBox.value));
-          p.glossary = curObj;
+          const curObj = parseGlossaryText(glsBox.value);
+          await P.setGlossary(ctx.store, p.id, curObj);
           const res = await P.vndbGlossaryDraft(ctx.store, p.id, chars);
           const merged = { ...res.draft };
           if (!res.total) {
@@ -87,14 +102,15 @@ export async function renderTranslate(v) {
     const saveGlsBtn = h('button', {
       class: 'btn sm primary',
       onclick: () => withBusy(saveGlsBtn, 'Saving...', async () => {
-        const parsed = loadGls(glsBox.value);
-        p.glossary = Object.fromEntries(sortGls(parsed));
-        await ctx.store.put('projects', p);
+        const parsed = parseGlossaryText(glsBox.value);
+        const sorted = Object.fromEntries(sortGls(parsed));
+        await P.setGlossary(ctx.store, p.id, sorted);
+        ctx.proj.glossary = sorted;
         const count = files.length ? await P.reapplyGlossary(ctx.store, p.id) : 0;
         markQcDirty();
-        logOut(`Glossary disimpan (${Object.keys(p.glossary).length} entri, diterapkan ke ${count} baris kosong).`);
-        toast(`${Object.keys(p.glossary).length} entri disimpan`);
-        await renderNav();
+        logOut(`Glossary disimpan (${Object.keys(sorted).length} entri, diterapkan ke ${count} baris kosong).`);
+        toast(`${Object.keys(sorted).length} entri disimpan`);
+        await render();
       })
     }, 'Save & Apply');
 
