@@ -1,42 +1,54 @@
-// VIEN TOOL – Visual Novel Archive & Script Workbench. Vanilla ES Modules, zero bundler.
-// All data lives in IndexedDB (core/db.js) via core/project.js; heavy parse/repack runs in core/engine-worker.js.
+// VIEN — Minimalist VN Archive & Script Workstation.
 import { createStore } from './core/db.js';
-import { $, lsGet, toast } from './ui/dom.js';
-import { ctx, S, applyUiMode, applyBgConfig, registerRoutes, openProject, render } from './ui/state.js';
-import { renderHome } from './ui/home.js';
-import { renderExtractor } from './ui/extractor.js';
-import { renderEdit } from './ui/backlog.js';
+import { $, lsSet, toast, copyText, logOut, clearConsole } from './ui/dom.js';
+import { ctx, S, ensureWorkspace, registerRoutes, render } from './ui/state.js';
+import { openWorkspaceModal } from './ui/modal.js';
+import { renderExtract } from './ui/extract.js';
+import { renderRepack } from './ui/repack.js';
+import { renderArchive } from './ui/archive.js';
 import { renderBatch } from './ui/batch.js';
-import { renderQc } from './ui/qc.js';
-import { renderKamus } from './ui/glossary.js';
-import { renderFiles } from './ui/archive.js';
-import { renderSettings } from './ui/config.js';
-
-document.documentElement.setAttribute('data-theme', S.theme);
-applyUiMode(S.uiMode);
-applyBgConfig();
+import { renderEditor } from './ui/editor.js';
 
 registerRoutes({
-  home: renderHome,
-  extract: renderExtractor,
-  edit: renderEdit,
+  extract: renderExtract,
+  repack: renderRepack,
+  archive: renderArchive,
   batch: renderBatch,
-  qc: renderQc,
-  kamus: renderKamus,
-  files: renderFiles,
-  set: renderSettings
+  editor: renderEditor
 });
 
-window.addEventListener('beforeinstallprompt', e => {
-  e.preventDefault();
-  ctx.installEvt = e;
-  if (ctx.store && !ctx.proj) render();
-});
+const engineSel = $('#engine-sel');
+if (engineSel) {
+  engineSel.value = S.engine;
+  engineSel.onchange = () => {
+    S.engine = engineSel.value;
+    lsSet('vien.engine', S.engine);
+    logOut(`Engine filter set to: ${S.engine}`);
+  };
+}
 
-$('#crumb').onclick = () => openProject(null);
+const langSel = $('#lang-sel');
+if (langSel) {
+  langSel.value = S.lang;
+  langSel.onchange = async () => {
+    S.lang = langSel.value;
+    lsSet('vien.lang', S.lang);
+    if (ctx.proj) {
+      ctx.proj.settings.promptLang = S.lang === 'en' ? 'en' : 'id';
+      ctx.proj.settings.qcPromptLang = S.lang === 'en' ? 'en' : 'id';
+      await ctx.store.put('projects', ctx.proj);
+    }
+    logOut(`Target language set to: ${S.lang}`);
+    await render();
+  };
+}
+
+$('#ws-btn').onclick = () => openWorkspaceModal();
+$('#con-copy').onclick = () => copyText($('#console-body').textContent || '', 'Output copied');
+$('#con-clear').onclick = () => clearConsole();
 
 (async () => {
-  ctx.store = await createStore();
+  ctx.store = await createStore('vien');
   try {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   } catch (e) { /* ignore */ }
@@ -55,11 +67,10 @@ $('#crumb').onclick = () => openProject(null);
       const offer = w => {
         const btn = $('#upd');
         btn.hidden = false;
-        btn.textContent = 'UPDATE';
+        btn.textContent = 'Update';
         btn.onclick = () => {
           btn.disabled = true;
-          btn.textContent = 'RELOADING...';
-          toast('Updating VIEN TOOL...');
+          btn.textContent = 'Reloading...';
           try { w.postMessage('SKIP_WAITING'); } catch (e) { /* ignore */ }
           setTimeout(() => { if (!reloading) { reloading = true; location.reload(); } }, 600);
         };
@@ -69,7 +80,7 @@ $('#crumb').onclick = () => openProject(null);
         const w = reg.installing;
         if (w) w.addEventListener('statechange', () => {
           if (w.state === 'installed' && navigator.serviceWorker.controller) {
-            toast('Update available — click UPDATE in the top-right corner');
+            toast('Update available — click Update in sidebar');
             offer(w);
           }
         });
@@ -77,5 +88,7 @@ $('#crumb').onclick = () => openProject(null);
     }).catch(() => {});
   }
 
-  await openProject(lsGet('vien.pid') || null);
+  await ensureWorkspace();
+  logOut('VIEN v3.0.0 ready (Web Worker + IndexedDB).');
+  await render();
 })();

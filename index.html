@@ -1,21 +1,85 @@
 <!doctype html>
-<html lang="en" data-theme="obsidian">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0d13">
-<title>VIEN TOOL</title>
+<meta name="theme-color" content="#09090b">
+<title>VIEN — VN Tools</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link id="app-stylesheet" rel="stylesheet" href="ui/styles.css">
+<link rel="stylesheet" href="ui/styles.css">
 </head>
 <body>
-<div id="vn-bg"></div>
-<div id="vn-bg-dim"></div>
-<header><b>VIEN TOOL</b><span class="sys-sub">Archive &amp; Script Workbench</span><span id="crumb"></span><span id="prog"></span><button id="upd" class="sm pri" title="New version available — click to reload" hidden>Update</button></header>
-<div id="bar"><i></i></div>
-<nav id="nav" hidden></nav>
-<main id="view"></main>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand-row">
+      <div class="brand-left">
+        <span class="brand-mark">V</span>
+        <span class="brand-name">VIEN</span>
+        <span class="brand-pill">VN Tools</span>
+      </div>
+      <button id="upd" class="btn sm primary" hidden>Update</button>
+    </div>
+
+    <div class="side-block">
+      <label class="side-label" for="engine-sel">ENGINE</label>
+      <select id="engine-sel" class="side-select">
+        <option value="auto">Auto-Detect (All)</option>
+        <option value="artemis">Artemis (.ast / .pfs)</option>
+        <option value="kirikiri">Kirikiri (.ks / .scn / .xp3)</option>
+        <option value="vntp">VNTextPatch (.json)</option>
+      </select>
+    </div>
+
+    <div class="side-block grow">
+      <div class="side-label">TOOLS</div>
+      <nav id="nav" class="side-nav"></nav>
+    </div>
+
+    <div class="side-foot">
+      <div class="status-row">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text">Ready</span>
+      </div>
+      <div class="status-meta" id="status-meta">0 files · 0 lines</div>
+    </div>
+  </aside>
+
+  <div class="workspace">
+    <header class="top-bar">
+      <div class="top-title">
+        <h1 id="tool-title">Extract Script</h1>
+        <span class="top-sub" id="tool-sub"></span>
+      </div>
+      <div class="top-actions">
+        <label class="top-lang">
+          <span>Bahasa</span>
+          <select id="lang-sel">
+            <option value="id">id</option>
+            <option value="en">en</option>
+            <option value="ja">ja</option>
+          </select>
+        </label>
+        <button id="ws-btn" class="btn sm" title="Switch or backup workspace">Workspace</button>
+      </div>
+    </header>
+
+    <div id="bar"><i id="bar-fill"></i></div>
+    <main id="view" class="main-view"></main>
+
+    <section class="console-panel" id="console-panel">
+      <div class="console-head">
+        <span>Output</span>
+        <div class="console-actions">
+          <button id="con-copy" class="btn-link">Copy</button>
+          <button id="con-clear" class="btn-link">Clear</button>
+        </div>
+      </div>
+      <pre id="console-body" class="console-body"></pre>
+    </section>
+  </div>
+</div>
+
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>

@@ -1,282 +1,173 @@
-// ui/state.js – Shared reactive UI state, project lifecycle, theme/background config, scope helpers, and tab router.
+// ui/state.js – Shared workspace state, tool routing, and persistent default workspace bootstrap.
 import * as P from '../core/project.js';
-import { $, h, lsGet, lsSet } from './dom.js';
-
-export const PAGE = 50;
-
-export const STAT_LABEL = { todo: 'Untranslated', draft: 'Draft', done: 'Done', flag: 'Flagged' };
-
-export const QC_TYPE_LABEL = {
-  tag: 'Tag Mismatch',
-  tag_malformed: 'Malformed Tag',
-  br: 'Line Break (<BR>)',
-  jepang: 'Untranslated JP',
-  gls: 'Glossary Mismatch'
-};
-
-export const TABS = [
-  ['extract', 'Unpacker'],
-  ['edit', 'Backlog'],
-  ['batch', 'Batch'],
-  ['qc', 'QC'],
-  ['kamus', 'Glossary'],
-  ['files', 'Files'],
-  ['set', 'Settings']
-];
+import { $, h, lsGet, lsSet, logOut } from './dom.js';
 
 export const ctx = {
   store: null,
   proj: null,
-  installEvt: null,
-  qcAbort: null,
   swReg: null,
-  updatePreviewFn: null,
-  onEntryMutatedFn: null,
-  ext: null
+  installEvt: null,
+  lastSummary: null,
+  activeArchive: null, // { name, handler, entries, source, bytes }
+  qcCache: null,
+  qcRev: 1
 };
 
 export const S = {
-  tab: 'edit', scope: '', fid: '', folder: '', status: '', q: '', onlyChoices: false, page: 1,
-  hideTagsInEdit: false,
-  batchFrom: null, batchStatus: 'todo',
-  qcPage: 1, qcFilter: 'all', qcTargetMode: 'polish', qcFrom: 1,
-  qcRev: 1, qcCache: null,
-  fileFilter: '', vntpFilter: false, scnLang: 0, astLang: 'ja', onlyTranslatedZip: false,
-  writeSubfolder: true, showFormatsPop: false,
-  frFind: '', frReplace: '', frTarget: 'all', frPreserve: true, frCase: false, frExact: false, frRegex: false, frTransOnly: false,
+  tool: lsGet('vien.tool') || 'extract',
+  engine: lsGet('vien.engine') || 'auto',
+  lang: lsGet('vien.lang') || 'id',
+  astLang: lsGet('vien.astLang') || 'ja',
+  scnLang: parseInt(lsGet('vien.scnLang') || '0', 10) || 0,
+  tagless: lsGet('vien.tagless') === '1',
+  onlyTranslatedZip: false,
+  // Editor & Batch state
+  fid: '',
+  folder: '',
+  status: '',
+  q: '',
+  onlyChoices: false,
+  page: 1,
   showVnPreview: lsGet('vien.preview') === '1',
-  theme: lsGet('vien.theme') || 'obsidian',
-  uiMode: lsGet('vien.uiMode') || 'workstation',
-  collapsedDirs: new Set(), _dirsInit: false, lastSummary: null
+  batchFrom: null,
+  batchStatus: 'todo',
+  qcFilter: 'all',
+  qcPage: 1
 };
 
-export function isEntryDialogue(entry) {
-  if (!entry) return false;
-  if (entry.name && !P.isNarrationSpeaker(entry.name)) return true;
-  return entry.kind === 'dialog' || entry.kind === 'D';
+export const TOOLS = [
+  { id: 'extract', label: 'Extract Script', sub: 'Extract scripts or .pfs/.xp3 archives into clean AI-ready lines' },
+  { id: 'repack', label: 'Insert / Repack', sub: 'Apply translations, restore quotes/wrap, verify & export scripts' },
+  { id: 'archive', label: 'Archive', sub: 'Inspect, extract, and pack .pfs / .xp3 game archives' },
+  { id: 'batch', label: 'Batch & Glossary', sub: 'Split AI prompt batches, apply 1:1 lines, and manage JP=TL glossary' },
+  { id: 'editor', label: 'Editor & QC', sub: 'Inspect lines, edit choices, find/replace, and scan tag/JP errors' }
+];
+
+let routes = {};
+export function registerRoutes(map) { routes = map; }
+
+export function markQcDirty() { ctx.qcRev++; ctx.qcCache = null; }
+
+export function getEnginePrefs() {
+  if (S.engine === 'kirikiri') return { txtHint: 'kirikiri' };
+  if (S.engine === 'artemis') return { txtHint: 'artemis' };
+  return { txtHint: 'auto' };
 }
 
-export function applyUiMode(mode) {
-  S.uiMode = mode === 'vn-classic' ? 'vn-classic' : 'workstation';
-  lsSet('vien.uiMode', S.uiMode);
-  document.documentElement.setAttribute('data-ui', S.uiMode);
-  const link = $('#app-stylesheet');
-  if (link) {
-    const targetHref = S.uiMode === 'vn-classic' ? 'themes/vn-classic.css' : 'ui/styles.css';
-    if (link.getAttribute('href') !== targetHref) link.setAttribute('href', targetHref);
+export async function ensureWorkspace(preferredId = null) {
+  const list = await P.listProjects(ctx.store);
+  const pid = preferredId || lsGet('vien.pid');
+  let p = pid ? list.find(x => x.id === pid) : null;
+  if (!p) p = list[0] || null;
+  if (!p) {
+    p = await P.createProject(ctx.store, 'Default Workspace', {
+      quoteMode: 'keep',
+      wrapWidth: 0,
+      wrapSep: 'auto',
+      promptLang: S.lang === 'en' ? 'en' : 'id',
+      qcPromptLang: S.lang === 'en' ? 'en' : 'id',
+      batchSize: 300
+    });
+    logOut(`Initialized workspace "${p.name}".`);
   }
+  ctx.proj = await P.ensureMigrated(ctx.store, p.id);
+  lsSet('vien.pid', ctx.proj.id);
+  return ctx.proj;
 }
 
-export function applyTheme(t) {
-  S.theme = t || 'obsidian';
-  lsSet('vien.theme', S.theme);
-  document.documentElement.setAttribute('data-theme', S.theme);
-}
-
-export function applyBgConfig() {
-  const mode = lsGet('vien.bgMode') || 'default';
-  const custom = lsGet('vien.bgCustom') || '';
-  const dim = lsGet('vien.bgDim') || '0.72';
-  const blur = lsGet('vien.bgBlur') || '0px';
-  const stageH = lsGet('vien.stageH') || '280px';
-  const bgPos = lsGet('vien.bgPos') || '22%';
-  const rootStyle = document.documentElement.style;
-  if (mode === 'none') rootStyle.setProperty('--bg-img', 'none');
-  else if (mode === 'custom' && custom) rootStyle.setProperty('--bg-img', `url("${custom}")`);
-  else rootStyle.setProperty('--bg-img', "url('icons/vn-bg.svg')");
-  rootStyle.setProperty('--bg-dim', dim);
-  rootStyle.setProperty('--bg-blur', blur);
-  rootStyle.setProperty('--stage-h', stageH);
-  rootStyle.setProperty('--bg-pos', bgPos);
-}
-
-export function markQcDirty() {
-  S.qcRev++;
-  S.qcCache = null;
-}
-
-export function applyScope(val) {
-  S.scope = val || '';
-  if (!val) { S.fid = ''; S.folder = ''; }
-  else if (val.startsWith('dir:')) { S.fid = ''; S.folder = val.slice(4); }
-  else if (val.startsWith('fid:')) { S.fid = val.slice(4); S.folder = ''; }
-  else { S.fid = val; S.folder = ''; }
-}
-
-export function sanitizeScope(files) {
-  if (!S.fid && !S.folder) return false;
-  const list = files || [];
-  if (S.fid && !list.some(f => f.id === S.fid)) {
-    applyScope('');
-    S.batchFrom = null;
-    S.page = 1;
-    return true;
-  }
-  if (S.folder) {
-    const matched = P.resolveScopeFids(list, { folder: S.folder });
-    if (!matched || !matched.length) {
-      applyScope('');
-      S.batchFrom = null;
-      S.page = 1;
-      return true;
-    }
-  }
-  return false;
-}
-
-export function computeScopeStats(files, rfids) {
-  if (!rfids) return (ctx.proj && ctx.proj.stats) || { total: 0, todo: 0, draft: 0, done: 0, flag: 0 };
-  const set = new Set(rfids);
-  const acc = { total: 0, todo: 0, draft: 0, done: 0, flag: 0 };
-  for (const f of files || []) {
-    if (!set.has(f.id)) continue;
-    const fs = f.stats || { total: f.entryCount || 0, todo: f.entryCount || 0, draft: 0, done: 0, flag: 0 };
-    acc.total += fs.total || 0;
-    acc.todo += fs.todo || 0;
-    acc.draft += fs.draft || 0;
-    acc.done += fs.done || 0;
-    acc.flag += fs.flag || 0;
-  }
-  return acc;
-}
-
-export function paintHeaderSync(s) {
-  if (!ctx.proj || !s) {
-    $('#crumb').textContent = '';
-    $('#prog').textContent = '';
-    $('#bar').firstChild.style.width = '0';
-    return;
-  }
-  const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
-  $('#crumb').textContent = ctx.proj.name;
-  $('#crumb').title = 'Back to Projects';
-  $('#prog').textContent = `${s.done}/${s.total} · ${pct}%`;
-  $('#bar').firstChild.style.width = pct + '%';
-}
-
-export async function refreshHeader() {
-  if (!ctx.proj) { paintHeaderSync(null); return; }
-  if (ctx.proj.stats && typeof ctx.proj.stats.total === 'number') paintHeaderSync(ctx.proj.stats);
-  const s = await P.stats(ctx.store, ctx.proj.id);
-  if (ctx.proj) { ctx.proj.stats = s; paintHeaderSync(s); }
-}
-
-const routes = {};
-export function registerRoutes(map) {
-  Object.assign(routes, map);
-}
-
-export function mountNav() {
-  const nav = $('#nav');
-  nav.hidden = !ctx.proj;
-  document.body.classList.toggle('has-nav', !!ctx.proj);
-  nav.replaceChildren();
-  if (!ctx.proj) return;
-  for (const [id, label] of TABS) {
-    nav.append(h('button', {
-      class: S.tab === id ? 'on' : '',
-      onclick: () => {
-        if (ctx.qcAbort) { ctx.qcAbort.abort(); ctx.qcAbort = null; }
-        S.tab = id;
-        render();
-      }
-    }, label));
-  }
-}
-
-export async function render() {
-  ctx.updatePreviewFn = null;
-  ctx.onEntryMutatedFn = null;
-  mountNav();
-  if (ctx.proj && ctx.proj.stats) paintHeaderSync(ctx.proj.stats);
-  else await refreshHeader();
-  const v = $('#view');
-  v.replaceChildren();
-  if (!ctx.proj) {
-    if (S.tab === 'extract' && routes.extract) return routes.extract(v);
-    return routes.home(v);
-  }
-  if (S.tab === 'extract') return routes.extract(v);
-  if (S.tab === 'edit') return routes.edit(v);
-  if (S.tab === 'batch') return routes.batch(v);
-  if (S.tab === 'qc') return routes.qc(v);
-  if (S.tab === 'kamus') return routes.kamus(v);
-  if (S.tab === 'files') return routes.files(v);
-  return routes.set(v);
-}
-
-export async function openProject(id) {
-  if (ctx.qcAbort) { ctx.qcAbort.abort(); ctx.qcAbort = null; }
-  ctx.updatePreviewFn = null;
-  ctx.onEntryMutatedFn = null;
-  ctx.proj = id ? await P.ensureMigrated(ctx.store, id) : null;
-  if (id && !ctx.proj) return render();
-  lsSet('vien.pid', id || '');
-  applyScope('');
-  S.status = '';
-  S.q = '';
-  S.onlyChoices = false;
+export async function switchProject(id) {
+  ctx.proj = await P.ensureMigrated(ctx.store, id);
+  if (ctx.proj) lsSet('vien.pid', ctx.proj.id);
+  S.fid = '';
+  S.folder = '';
   S.page = 1;
-  S.qcPage = 1;
-  S.qcFilter = 'all';
-  S.qcTargetMode = 'polish';
-  S.qcFrom = 1;
-  S.tab = 'edit';
-  S.batchFrom = null;
-  S.batchStatus = 'todo';
-  S.qcCache = null;
-  S.fileFilter = '';
-  S.lastSummary = null;
-  S.collapsedDirs = new Set();
-  S._dirsInit = false;
-  if (ctx.proj && ctx.proj.stats && !ctx.proj.stats.total) S.tab = 'files';
+  ctx.lastSummary = null;
+  markQcDirty();
   await render();
 }
 
-export function buildScopePicker(files, onChange) {
-  const dirs = new Map();
-  for (const f of files) {
-    const fs = f.stats || { total: f.entryCount || 0, todo: f.entryCount || 0 };
-    const tr = Math.max(0, (fs.total || 0) - (fs.todo || 0));
-    const d = P.dirName(f.path || f.name);
-    if (d) {
-      const parts = d.split('/');
-      for (let i = 1; i <= parts.length; i++) {
-        const sub = parts.slice(0, i).join('/');
-        const cur = dirs.get(sub) || { count: 0, tr: 0, total: 0 };
-        cur.count++;
-        cur.tr += tr;
-        cur.total += fs.total || 0;
-        dirs.set(sub, cur);
+export async function refreshSidebarStats() {
+  if (!ctx.store || !ctx.proj) return;
+  const files = await P.listFiles(ctx.store, ctx.proj.id);
+  const s = ctx.proj.stats || { total: 0, done: 0 };
+  const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
+  const meta = $('#status-meta');
+  if (meta) meta.textContent = `${files.length} files · ${s.done}/${s.total} (${pct}%)`;
+  const pctFill = $('#bar-fill');
+  if (pctFill) pctFill.style.width = `${pct}%`;
+  return { files, stats: s };
+}
+
+export async function renderNav() {
+  const nav = $('#nav');
+  if (!nav) return;
+  const info = await refreshSidebarStats();
+  const fileCount = info ? info.files.length : 0;
+  const todoCount = info ? (info.stats.todo || 0) : 0;
+
+  nav.replaceChildren(...TOOLS.map(t => {
+    let badge = '';
+    if (t.id === 'extract' && fileCount) badge = String(fileCount);
+    else if (t.id === 'batch' && todoCount) badge = String(todoCount);
+    else if (t.id === 'archive' && ctx.activeArchive) badge = String(ctx.activeArchive.entries.length);
+
+    return h('button', {
+      class: 'nav-item' + (S.tool === t.id ? ' on' : ''),
+      onclick: () => {
+        S.tool = t.id;
+        lsSet('vien.tool', t.id);
+        render();
       }
-    }
+    }, h('span', {}, t.label), badge ? h('span', { class: 'nav-badge' }, badge) : null);
+  }));
+}
+
+export function sanitizeScope(files) {
+  if (S.fid && !files.some(f => f.id === S.fid)) S.fid = '';
+  if (S.folder) {
+    const prefix = S.folder + '/';
+    if (!files.some(f => (f.path || f.name).startsWith(prefix))) S.folder = '';
   }
-  const sortedDirs = [...dirs.keys()].sort(P.naturalPathCompare);
-  const sel = h('select', { class: 'scope-sel', onchange: e => { applyScope(e.target.value); S.batchFrom = null; onChange(); } });
-  const populate = (filterStr = '') => {
-    const flt = filterStr.trim().toLowerCase();
-    const pStats = (ctx.proj && ctx.proj.stats) || { total: 0, todo: 0 };
-    const pTr = Math.max(0, (pStats.total || 0) - (pStats.todo || 0));
-    const pPct = pStats.total ? Math.round((pTr / pStats.total) * 100) : 0;
-    sel.replaceChildren(h('option', { value: '' }, `All Files (${pPct}% · ${pTr}/${pStats.total || 0})`));
-    for (const d of sortedDirs) {
-      if (flt && !d.toLowerCase().includes(flt)) continue;
-      const val = 'dir:' + d;
-      const info = dirs.get(d);
-      const dPct = info.total ? Math.round((info.tr / info.total) * 100) : 0;
-      sel.append(h('option', { value: val, selected: S.scope === val }, `[${String(dPct).padStart(3, ' ')}%] [Dir] ${d}/ (${info.tr}/${info.total} · ${info.count} files)`));
+}
+
+export function resolveScopeFids(files) {
+  return P.resolveScopeFids(files, { fid: S.fid, folder: S.folder });
+}
+
+export function buildScopeSelect(files, onChange) {
+  sanitizeScope(files);
+  const dirs = new Set();
+  for (const f of files) {
+    const p = f.path || f.name;
+    const idx = p.lastIndexOf('/');
+    if (idx > 0) dirs.add(p.slice(0, idx));
+  }
+  const sel = h('select', {
+    class: 'inp',
+    onchange: () => {
+      const v = sel.value;
+      if (!v) { S.fid = ''; S.folder = ''; }
+      else if (v.startsWith('d:')) { S.fid = ''; S.folder = v.slice(2); }
+      else if (v.startsWith('f:')) { S.fid = v.slice(2); S.folder = ''; }
+      if (onChange) onChange();
     }
-    for (const f of files) {
-      const label = f.path || f.name;
-      if (flt && !label.toLowerCase().includes(flt)) continue;
-      const fs = f.stats || { total: f.entryCount || 0, todo: f.entryCount || 0 };
-      const tr = Math.max(0, (fs.total || 0) - (fs.todo || 0));
-      const pct = fs.total ? Math.round((tr / fs.total) * 100) : 0;
-      sel.append(h('option', { value: f.id, selected: S.fid === f.id || S.scope === f.id }, `[${String(pct).padStart(3, ' ')}%] ${label} (${tr}/${fs.total || 0})`));
-    }
-  };
-  populate('');
-  if (files.length <= 8 && !sortedDirs.length) return [sel];
-  const filterInp = h('input', { class: 'scope-filter', placeholder: 'Filter files...', oninput: () => populate(filterInp.value) });
-  return [sel, filterInp];
+  },
+    h('option', { value: '', selected: !S.fid && !S.folder }, `All Files (${files.length})`),
+    ...[...dirs].sort().map(d => h('option', { value: 'd:' + d, selected: S.folder === d }, `Folder: ${d}/`)),
+    ...files.map(f => h('option', { value: 'f:' + f.id, selected: S.fid === f.id }, f.path || f.name))
+  );
+  return sel;
+}
+
+export async function render() {
+  const view = $('#view');
+  if (!view || !ctx.store) return;
+  if (!ctx.proj) await ensureWorkspace();
+  const meta = TOOLS.find(t => t.id === S.tool) || TOOLS[0];
+  $('#tool-title').textContent = meta.label;
+  $('#tool-sub').textContent = meta.sub;
+  await renderNav();
+  view.replaceChildren();
+  const fn = routes[S.tool] || routes.extract;
+  if (fn) await fn(view);
 }

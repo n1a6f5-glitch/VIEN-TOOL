@@ -1,110 +1,150 @@
-// ui/dom.js – Minimal DOM helpers, localStorage wrappers, toast notifications, clipboard/download, busy guards, and progress bars.
+// ui/dom.js – Minimalist DOM helpers, clipboard/download, busy guards, and Output console logger.
+export const $ = (sel, root = document) => root.querySelector(sel);
 
-export const $ = s => document.querySelector(s);
-
-export const h = (tag, props = {}, ...kids) => {
+export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props || {})) {
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
     if (k === 'class') el.className = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'hidden') el.hidden = !!v;
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+    else if (k === 'checked' || k === 'disabled' || k === 'selected' || k === 'readOnly') el[k] = !!v;
     else if (k === 'value') el.value = v;
-    else if (v === true) el.setAttribute(k, '');
-    else if (v !== false && v != null) el.setAttribute(k, v);
+    else el.setAttribute(k, v === true ? '' : String(v));
   }
-  for (const c of kids.flat()) {
-    if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(c));
+  for (const kid of kids.flat(Infinity)) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
   }
   return el;
-};
+}
 
-export const lsGet = k => {
-  try {
-    const v = localStorage.getItem(k);
-    if (v !== null) return v;
-    if (k.startsWith('vien.')) return localStorage.getItem('kopipe.' + k.slice(5));
-    return null;
-  } catch (e) { return null; }
-};
-export const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+export const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+export const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
 
-let toastT;
-export const toast = (m, { error = false, duration = 2600 } = {}) => {
-  const t = $('#toast');
-  if (!t) return;
-  t.textContent = m;
-  t.classList.toggle('err-toast', !!error);
-  t.classList.add('on');
-  clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.remove('on'), error ? Math.max(duration, 4200) : duration);
-};
+let toastTimer = null;
+export function toast(msg) {
+  const el = $('#toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), 2600);
+}
 
-export const toastError = (m) => toast(m, { error: true, duration: 4500 });
+export function toastError(prefix, err) {
+  const msg = err && err.message ? err.message : String(err || 'Unknown error');
+  toast(`${prefix}: ${msg}`);
+  logOut(`[ERR] ${prefix}: ${msg}`);
+}
 
-export const download = (name, bytesOrBlob, type = 'application/octet-stream') => {
-  const blob = bytesOrBlob instanceof Blob ? bytesOrBlob : new Blob([bytesOrBlob], { type });
-  const a = h('a', { href: URL.createObjectURL(blob), download: name });
+export function download(name, data, mime = 'application/octet-stream') {
+  const blob = data instanceof Blob ? data : new Blob([data], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
   document.body.append(a);
   a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
-};
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 600);
+}
 
-export const copyText = async (txt) => {
-  try { await navigator.clipboard.writeText(txt); return true; } catch (e) {
-    const ta = h('textarea', { value: txt, style: 'position:fixed;opacity:0' });
-    document.body.append(ta);
-    ta.select();
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch (e2) { /* ignore */ }
-    ta.remove();
-    return ok;
+export async function copyText(txt, okMsg = 'Copied to clipboard') {
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast(okMsg);
+    return true;
+  } catch (e) {
+    toast('Clipboard blocked — copy from the text box manually');
+    return false;
   }
-};
+}
 
-export async function withBusy(btn, busyLabel, fn, { disableAll = [] } = {}) {
-  if (btn && btn.dataset.busy === '1') return;
-  const targets = [btn, ...disableAll].filter(Boolean);
-  const prevState = targets.map(el => ({ el, disabled: el.disabled }));
+export function logOut(line) {
+  const body = $('#console-body');
+  if (!body) return;
+  const now = new Date();
+  const ts = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+  const text = `[${ts}] ${line}\n`;
+  body.textContent += text;
+  if (body.textContent.length > 48000) body.textContent = body.textContent.slice(-40000);
+  body.scrollTop = body.scrollHeight;
+}
+
+export function clearConsole() {
+  const body = $('#console-body');
+  if (body) body.textContent = '';
+}
+
+export function setStatus(text, mode = 'ready') {
+  const dot = $('#status-dot');
+  const lbl = $('#status-text');
+  if (dot) dot.className = 'status-dot' + (mode === 'busy' ? ' busy' : mode === 'err' ? ' err' : '');
+  if (lbl) lbl.textContent = text;
+}
+
+export async function withBusy(btn, busyLabel, fn) {
   const prevText = btn ? btn.textContent : '';
-  if (btn) btn.dataset.busy = '1';
-  for (const el of targets) el.disabled = true;
-  if (btn && busyLabel) btn.textContent = busyLabel;
+  if (btn) {
+    btn.disabled = true;
+    if (busyLabel) btn.textContent = busyLabel;
+  }
+  setStatus(busyLabel || 'Working...', 'busy');
   try {
     return await fn();
   } finally {
     if (btn) {
-      delete btn.dataset.busy;
-      if (busyLabel && document.contains(btn)) btn.textContent = prevText;
+      btn.disabled = false;
+      btn.textContent = prevText;
     }
-    for (const item of prevState) {
-      if (document.contains(item.el)) item.el.disabled = item.disabled;
-    }
+    setStatus('Ready', 'ready');
   }
 }
 
-export function createProgressBox(holder, initialLabel = 'Processing...', { cancelable = false, onCancel } = {}) {
-  const lbl = h('span', { class: 'dim' }, initialLabel);
-  const barInner = h('i', { style: 'width:0%' });
-  const meter = h('div', { class: 'meter indet', style: 'width:100%' }, barInner);
-  const cancelBtn = cancelable ? h('button', { class: 'sm danger', onclick: () => { if (onCancel) onCancel(); } }, 'Cancel') : null;
-  const box = h('div', { class: 'prog-box' },
-    h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:6px' }, lbl, cancelBtn),
-    meter
-  );
-  if (holder) holder.replaceChildren(box);
+export function createProgressBox(labelText = 'Processing...') {
+  const lbl = h('div', { class: 'dim' }, labelText);
+  const fill = h('div', { class: 'prog-fill' });
+  const box = h('div', { class: 'prog-box' }, lbl, h('div', { class: 'prog-bar' }, fill));
   return {
-    el: box,
-    update(pct, text) {
-      meter.classList.remove('indet');
-      const clamped = Math.max(0, Math.min(100, Math.round(pct || 0)));
-      barInner.style.width = clamped + '%';
-      if (text !== undefined) lbl.textContent = text;
+    box,
+    update(idx, total, detail = '') {
+      const pct = total > 0 ? Math.round((idx / total) * 100) : 0;
+      lbl.textContent = `${labelText} (${idx}/${total})${detail ? ' · ' + detail : ''}`;
+      fill.style.width = `${pct}%`;
     },
-    setIndeterminate(text) {
-      meter.classList.add('indet');
-      if (text !== undefined) lbl.textContent = text;
-    },
-    clear() {
-      if (holder && holder.contains(box)) holder.replaceChildren();
+    done(msg) {
+      lbl.textContent = msg;
+      fill.style.width = '100%';
     }
   };
+}
+
+export async function collectDroppedItems(dt) {
+  const items = [];
+  let isFolder = false;
+  async function walk(entry, prefix = '') {
+    if (entry.isFile) {
+      await new Promise(res => entry.file(f => {
+        items.push({ name: f.name, path: prefix ? `${prefix}/${f.name}` : f.name, file: f });
+        res();
+      }, () => res()));
+    } else if (entry.isDirectory) {
+      isFolder = true;
+      const reader = entry.createReader();
+      while (true) {
+        const batch = await new Promise(res => reader.readEntries(res, () => res([])));
+        if (!batch.length) break;
+        for (const child of batch) await walk(child, prefix ? `${prefix}/${entry.name}` : entry.name);
+      }
+    }
+  }
+  if (dt && dt.items && dt.items.length && typeof dt.items[0].webkitGetAsEntry === 'function') {
+    for (const item of [...dt.items]) {
+      const entry = item.webkitGetAsEntry();
+      if (entry) await walk(entry, '');
+    }
+  } else if (dt && dt.files) {
+    for (const f of [...dt.files]) items.push({ name: f.name, path: f.name, file: f });
+  }
+  return { items, isFolder };
 }

@@ -1,12 +1,12 @@
 {
-  "name": "VIEN TOOL",
-  "short_name": "VIEN TOOL",
-  "description": "Visual Novel archive unpacker/repacker & script localization workstation.",
+  "name": "VIEN — VN Tools",
+  "short_name": "VIEN",
+  "description": "Minimalist Visual Novel archive & script extract/repack workstation.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0b0d13",
-  "theme_color": "#0b0d13",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
