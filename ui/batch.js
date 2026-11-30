@@ -1,10 +1,12 @@
-// ui/batch.js – Translate hub: sub-tabs for AI Batch, Glossary, and Editor & QC.
+// ui/batch.js – Translate hub: AI Batch (with Edit Prompt), Glossary (Scan Speakers + VNDB), and Editor & QC.
 import * as P from '../core/project.js';
 import { loadGls, sortGls } from '../core/util.js';
-import { fetchVndb } from '../core/vndb.js';
+import { fetchVndb, fetchVndbByUrl, matchVndb, buildGls } from '../core/vndb.js';
+import { isNarrationSpeaker, isChoiceSpeaker } from '../core/batch.js';
 import { h, toast, toastError, copyText, withBusy, logOut, lsSet } from './dom.js';
 import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, renderNav } from './state.js';
 import { renderEditor } from './editor.js';
+import { openPromptModal } from './modal.js';
 
 export async function renderTranslate(v) {
   const files = await P.listFiles(ctx.store, ctx.proj.id);
@@ -34,16 +36,60 @@ export async function renderTranslate(v) {
       placeholder: 'JP=TL (satu per baris), contoh:\n宗冬=Munefuyu\n美玖=Miku',
       value: glsEntries.map(([k, val]) => `${k}=${val}`).join('\n')
     });
-    const vndbInp = h('input', { class: 'inp', style: 'width:150px', placeholder: 'VNDB ID (mis. v17)' });
+
+    async function collectSpeakers() {
+      const all = files.length ? await P.listEntries(ctx.store, p.id, {}) : [];
+      const counts = new Map();
+      for (const e of all) {
+        const nm = (e.name || '').trim();
+        if (!nm || isNarrationSpeaker(nm) || isChoiceSpeaker(nm) || nm === 'Dialog') continue;
+        counts.set(nm, (counts.get(nm) || 0) + 1);
+      }
+      return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([nm]) => nm);
+    }
+
+    const scanBtn = h('button', {
+      class: 'btn sm',
+      disabled: !files.length,
+      onclick: () => withBusy(scanBtn, 'Scanning...', async () => {
+        const speakers = await collectSpeakers();
+        const cur = loadGls(glsBox.value);
+        const existingKeys = new Set(cur.map(([k]) => k));
+        const added = [];
+        for (const spk of speakers) {
+          if (!existingKeys.has(spk)) {
+            added.push(`${spk}=`);
+            existingKeys.add(spk);
+          }
+        }
+        if (!added.length) return toast(`Semua ${speakers.length} nama karakter sudah ada di glossary`);
+        glsBox.value = (glsBox.value.trim() ? glsBox.value.trim() + '\n' : '') + added.join('\n');
+        logOut(`Ditemukan ${added.length} nama karakter baru dari script.`);
+        toast(`+${added.length} nama karakter ditambahkan`);
+      })
+    }, 'Ambil Nama Karakter');
+
+    const vndbInp = h('input', { class: 'inp', style: 'width:160px', placeholder: 'VNDB ID / URL (v17)' });
     const vndbBtn = h('button', {
       class: 'btn sm',
       onclick: () => withBusy(vndbBtn, 'Fetching...', async () => {
         try {
-          const chars = await fetchVndb(vndbInp.value);
-          const draft = chars.filter(c => c.original && c.name).map(c => `${c.original}=${c.name}`).join('\n');
-          glsBox.value = (glsBox.value.trim() ? glsBox.value.trim() + '\n' : '') + draft;
-          logOut(`VNDB: ${chars.length} karakter ditambahkan.`);
-          toast(`${chars.length} karakter ditambahkan`);
+          const val = vndbInp.value.trim();
+          const chars = /vndb\.org/i.test(val) ? await fetchVndbByUrl(val) : await fetchVndb(val);
+          const speakers = await collectSpeakers();
+          const curObj = Object.fromEntries(loadGls(glsBox.value));
+          let merged = curObj;
+          if (speakers.length) {
+            const matched = matchVndb(speakers, chars);
+            merged = buildGls(speakers, matched, curObj);
+          } else {
+            for (const c of chars) {
+              if (c.original && c.name && !merged[c.original]) merged[c.original] = c.name;
+            }
+          }
+          glsBox.value = Object.entries(merged).map(([k, v2]) => `${k}=${v2}`).join('\n');
+          logOut(`VNDB: ${chars.length} karakter diambil & dicocokkan.`);
+          toast(`VNDB: ${chars.length} karakter dimuat`);
         } catch (err) { toastError('VNDB gagal', err); }
       })
     }, 'Fetch VNDB');
@@ -66,7 +112,7 @@ export async function renderTranslate(v) {
       h('div', { class: 'panel' },
         h('div', { class: 'panel-head' },
           h('span', {}, `Glossary (${glsEntries.length})`),
-          h('div', { class: 'btn-row' }, vndbInp, vndbBtn, saveGlsBtn)
+          h('div', { class: 'btn-row' }, scanBtn, vndbInp, vndbBtn, saveGlsBtn)
         ),
         h('div', { class: 'panel-body' }, glsBox)
       )
@@ -111,27 +157,35 @@ export async function renderTranslate(v) {
   const inBox = h('textarea', { class: 'inp', rows: 10, placeholder: 'Tempel hasil terjemahan AI di sini (000001. ...)...' });
 
   async function buildAndCopy(fromGid) {
+    const useCustom = !!(p.settings && p.settings.useCustomPrompt && p.settings.customPrompt && p.settings.customPrompt.trim());
     const b = await P.exportBatch(ctx.store, p.id, {
-      fids, status: S.batchStatus || undefined, from: fromGid,
-      count: parseInt(sizeInp.value, 10) || 300, tagless: S.tagless, promptLang: S.lang
+      fids, onlyStatus: S.batchStatus || '', from: fromGid,
+      count: parseInt(sizeInp.value, 10) || 300, tagless: S.tagless,
+      promptLang: useCustom ? 'custom' : S.lang,
+      customPrompt: useCustom ? p.settings.customPrompt : ''
     });
     curBatch = b;
     if (!b.count) { outBox.value = ''; return toast('Tidak ada baris di rentang ini'); }
     outBox.value = b.text;
-    await copyText(b.text, `Copied ${b.count} lines (#${b.firstId}–#${b.lastId})`);
-    logOut(`Batch disalin: ${b.count} baris (#${b.firstId}–#${b.lastId}).`);
+    await copyText(b.text, `Copied ${b.count} lines (#${b.firstGid}–#${b.lastGid})`);
+    logOut(`Batch disalin: ${b.count} baris (#${b.firstGid}–#${b.lastGid}).`);
   }
 
   const genBtn = h('button', { class: 'btn primary', disabled: !files.length, onclick: () => buildAndCopy(parseInt(fromInp.value, 10) || 1) }, 'Generate & Copy');
   const nextBtn = h('button', {
     class: 'btn', disabled: !files.length,
     onclick: async () => {
-      const nextFrom = curBatch && curBatch.nextFrom ? curBatch.nextFrom : ((parseInt(fromInp.value, 10) || 1) + (parseInt(sizeInp.value, 10) || 300));
+      const nextFrom = (curBatch && curBatch.lastGid) ? (curBatch.lastGid + 1) : ((parseInt(fromInp.value, 10) || 1) + (parseInt(sizeInp.value, 10) || 300));
       fromInp.value = nextFrom;
       S.batchFrom = nextFrom;
       await buildAndCopy(nextFrom);
     }
   }, 'Next >>');
+
+  const editPromptBtn = h('button', {
+    class: 'btn sm',
+    onclick: () => openPromptModal(p, S.lang, () => render())
+  }, (p.settings && p.settings.useCustomPrompt) ? 'Edit Prompt (Custom)' : 'Edit Prompt');
 
   const undoBtn = h('button', {
     class: 'btn sm', disabled: !undoAvail,
@@ -168,7 +222,7 @@ export async function renderTranslate(v) {
   v.append(
     h('div', { class: 'grid-2' },
       h('div', { class: 'panel' },
-        h('div', { class: 'panel-head' }, h('span', {}, 'Export Batch'), h('span', { class: 'badge' }, `Prompt: ${S.lang.toUpperCase()}`)),
+        h('div', { class: 'panel-head' }, h('span', {}, 'Export Batch'), editPromptBtn),
         h('div', { class: 'panel-body' },
           h('div', { class: 'check-row' }, scopeSel, statusSel, h('label', { class: 'chk' }, 'From:', fromInp), h('label', { class: 'chk' }, 'Size:', sizeInp)),
           h('label', { class: 'chk' }, taglessChk, 'Strip edge <T#> tags'),

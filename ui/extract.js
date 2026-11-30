@@ -117,7 +117,7 @@ export async function renderExtract(v) {
     onclick: () => withBusy(exportTxtBtn, 'Exporting...', async () => {
       const fids = resolveScopeFids(files);
       const b = await P.exportBatch(ctx.store, ctx.proj.id, {
-        fids, status: 'all', from: 1, count: 999999, tagless: S.tagless, promptLang: S.lang
+        fids, onlyStatus: '', from: 1, count: 999999, tagless: S.tagless, promptLang: S.lang
       });
       download(`${ctx.proj.name || 'vien'}-extracted.txt`, b.text, 'text/plain;charset=utf-8');
       logOut(`Exported ${b.count} baris ke .txt.`);

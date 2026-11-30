@@ -239,3 +239,46 @@ export function openFindReplaceModal(files) {
   document.body.append(bg);
   findInp.focus();
 }
+
+export function openPromptModal(proj, lang, onSaved) {
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  const close = () => { document.removeEventListener('keydown', onKey); bg.remove(); };
+  const def = P.DEFAULT_PROMPTS[lang === 'en' ? 'en' : 'id'] || P.DEFAULT_PROMPTS.en;
+  const ta = h('textarea', {
+    class: 'inp', rows: 12,
+    value: (proj.settings && proj.settings.customPrompt && proj.settings.customPrompt.trim()) ? proj.settings.customPrompt : def
+  });
+  const useCustomChk = h('input', {
+    type: 'checkbox',
+    checked: !!(proj.settings && proj.settings.useCustomPrompt)
+  });
+
+  const bg = h('div', {
+    class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
+    onclick: e => { if (e.target === bg) close(); }
+  },
+    h('div', { class: 'modal-card', style: 'max-width:680px' },
+      h('div', { class: 'modal-head' }, h('h3', {}, `AI Prompt (${lang.toUpperCase()})`), h('button', { class: 'btn sm', onclick: close }, 'Close')),
+      h('div', { class: 'container', style: 'gap:10px' },
+        h('label', { class: 'chk' }, useCustomChk, 'Gunakan custom prompt ini saat Generate Batch'),
+        ta,
+        h('div', { class: 'btn-row', style: 'justify-content:space-between' },
+          h('button', { class: 'btn sm', onclick: () => { ta.value = def; useCustomChk.checked = false; toast('Reset ke default'); } }, 'Reset Default'),
+          h('div', { class: 'btn-row' },
+            h('button', { class: 'btn', onclick: close }, 'Cancel'),
+            h('button', { class: 'btn primary', onclick: async () => {
+              proj.settings.customPrompt = ta.value;
+              proj.settings.useCustomPrompt = useCustomChk.checked;
+              await ctx.store.put('projects', proj);
+              if (onSaved) onSaved();
+              toast('Prompt disimpan');
+              close();
+            } }, 'Save Prompt')
+          )
+        )
+      )
+    )
+  );
+  document.addEventListener('keydown', onKey);
+  document.body.append(bg);
+}
