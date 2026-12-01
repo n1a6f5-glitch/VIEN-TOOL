@@ -74,10 +74,13 @@ async function run(viewport) {
 
     await newWorkspace(pg, 'Tes');
     await pg.click(tid('nav-extract'));
+    await watchBusy(pg);
     await pg.setInputFiles(tid('import-file-input'), 'tests/fixtures/sample.ks');
     const imp = await waitToast(pg, /baris dimuat/);
     const lines = parseInt(imp, 10);
     ck(`${tag} import sample.ks yields 3 lines`, lines === 3, imp);
+    await pg.waitForSelector(tid('busy'), { state: 'detached', timeout: 10000 });
+    ck(`${tag} import shows busy overlay and hides it afterwards`, await busySeen(pg) && !(await pg.$(tid('busy'))));
 
     await openEditor(pg);
     const cards = await pg.$$(tid('entry-card'));

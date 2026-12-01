@@ -98,7 +98,7 @@ export async function renderRepack(v) {
   const repackZipBtn = h('button', {
     'data-testid': 'repack-zip',
     class: 'btn primary', disabled: !files.length,
-    onclick: () => withBusy(repackZipBtn, 'Repacking...', async () => {
+    onclick: () => withBusy('Membuat ZIP repack…', async progress => {
       const targetFiles = S.onlyTranslatedZip ? files.filter(f => f.stats && f.stats.done > 0) : files;
       if (!targetFiles.length) return toast('Belum ada file terjemahan');
       const pb = createProgressBox('Repacking');
@@ -109,6 +109,7 @@ export async function renderRepack(v) {
       for (let i = 0; i < targetFiles.length; i++) {
         const f = targetFiles[i];
         pb.update(i + 1, targetFiles.length, f.path || f.name);
+        progress({ done: i + 1, total: targetFiles.length, label: 'file' });
         const r = await P.repackFile(ctx.store, f.id, repackOpts());
         if (r.verifyOk === false) failVerify++;
         out.push({ name: f.path || f.name, data: r.bytes });
@@ -126,7 +127,7 @@ export async function renderRepack(v) {
 
   const repackArcBtn = h('button', {
     class: 'btn', disabled: !files.length,
-    onclick: () => withBusy(repackArcBtn, 'Packing...', async () => {
+    onclick: () => withBusy('Repack dan pack arsip…', async progress => {
       const targetFiles = S.onlyTranslatedZip ? files.filter(f => f.stats && f.stats.done > 0) : files;
       if (!targetFiles.length) return toast('Belum ada file terjemahan');
       const pb = createProgressBox('Repack & Pack');
@@ -135,10 +136,16 @@ export async function renderRepack(v) {
       for (let i = 0; i < targetFiles.length; i++) {
         const f = targetFiles[i];
         pb.update(i + 1, targetFiles.length, f.path || f.name);
+        progress({ done: i + 1, total: targetFiles.length, label: 'file' });
         const r = await P.repackFile(ctx.store, f.id, repackOpts());
         entries.push({ path: f.path || f.name, bytes: r.bytes });
       }
-      const res = await packByTargetId(packTargetSel.value, entries, { onProgress: pr => pb.update(pr.index, pr.total, pr.path) });
+      const res = await packByTargetId(packTargetSel.value, entries, {
+        onProgress: pr => {
+          pb.update(pr.index, pr.total, pr.path);
+          progress({ done: pr.index, total: pr.total, label: 'entri' });
+        }
+      });
       download(res.defaultName, res.bytes);
       logOut(`Packed ${entries.length} file ke ${res.defaultName} (${(res.bytes.length / 1024).toFixed(1)} KB).`);
       await renderNav();
