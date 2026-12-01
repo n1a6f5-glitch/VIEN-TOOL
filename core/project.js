@@ -496,6 +496,49 @@ export async function previewFileSource(store, fid, bytes, opts = {}) {
   return (await planFileSource(store, f, draftProject(pc), bytes, opts)).report;
 }
 
+// ── Orphans: stored translations a re-import could not place on any line ───
+export async function listOrphans(store, pid, { fid } = {}) {
+  const rows = fid ? (await store.where('orphans', 'fid', fid)).filter(o => o.pid === pid) : await store.where('orphans', 'pid', pid);
+  return rows.sort((a, b) => (a.ts - b.ts) || (a.gid - b.gid));
+}
+
+// Puts an orphan's translation on entry `entryId` as a draft and drops the orphan, with the counters, in one batch.
+export async function reattachOrphan(store, orphanId, entryId) {
+  const o = await store.get('orphans', orphanId); if (!o) throw new Error('Orphan tidak ada');
+  const e = await store.get('entries', entryId); if (!e) throw new Error('Entry tidak ada');
+  if (e.pid !== o.pid) throw new Error('Orphan dan entry beda proyek');
+  const oldStatus = e.status;
+  e.tgt = o.tgt;
+  e.tgtName = o.tgtName || '';
+  delete e.srcWas;
+  if (checkTags(e.src, e.tgt)) { e.status = 'draft'; delete e.note; } else { e.status = 'flag'; e.note = 'tag <T#> tidak cocok'; }
+  const [f, pc] = await Promise.all([store.get('files', e.fid), ensureMigrated(store, e.pid)]);
+  const p = draftProject(pc);
+  const ops = [{ op: 'put', table: 'entries', rec: e }, { op: 'delete', table: 'orphans', id: o.id }];
+  const fileStats = f && f.stats ? f.stats : null;
+  if (fileStats) { applyStatDelta(fileStats, oldStatus, e.status); ops.push({ op: 'put', table: 'files', rec: f }); }
+  if (p && p.stats) {
+    applyStatDelta(p.stats, oldStatus, e.status);
+    await commitWithProject(store, p, ops);
+  } else {
+    await store.batch(ops);
+  }
+  if (fileStats) {
+    const cf = getCache(store, e.pid).files;
+    if (cf) { const item = cf.find(x => x.id === f.id); if (item) item.stats = { ...fileStats }; }
+  }
+  return e;
+}
+
+// Deletes orphans of a project, narrowed by file and/or ids (an empty `ids` list deletes nothing). Returns the count.
+export async function discardOrphans(store, pid, { fid, ids } = {}) {
+  let rows = await listOrphans(store, pid, { fid });
+  if (ids) { const set = new Set(ids); rows = rows.filter(o => set.has(o.id)); }
+  if (!rows.length) return 0;
+  await store.batch(rows.map(o => ({ op: 'delete', table: 'orphans', id: o.id })));
+  return rows.length;
+}
+
 const REIMPORT_KEYS = ['kept', 'moved', 'normalized', 'flagged', 'orphaned', 'added', 'removed'];
 const emptyReimport = () => Object.fromEntries(REIMPORT_KEYS.map(k => [k, 0]));
 const addReimport = (agg, report) => { if (report) for (const k of REIMPORT_KEYS) agg[k] += report[k] || 0; };

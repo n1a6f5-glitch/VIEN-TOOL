@@ -627,6 +627,45 @@ for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', 
   });
 }
 
+let orphanSeq = 0;
+for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', () => createIdbStore('vien-orphan-' + (++orphanSeq))]]) {
+  await t(`${label}: orphan API lists, reattaches atomically and discards`, async () => {
+    const st = mk(), { p, file } = await seedReimport(st);
+    const other = await P.addFile(st, p.id, 'o.txt', enc(txtOf(RE_LINES)));
+    const oes = await P.listEntries(st, p.id, { fid: other.file.id });
+    await P.setTranslation(st, oes[0].id, { tgt: 'yatim lain' });
+    await P.updateFileSource(st, other.file.id, enc(txtOf([['花子', '「全部変わった」'], ...RE_LINES.slice(1)])));
+    const rows = [...RE_LINES.slice(0, 2), ['太郎', '「別の文その一」'], ['花子', '「別の文その二」']];
+    await P.updateFileSource(st, file.id, enc(txtOf(rows)));
+    assert.equal((await P.listOrphans(st, p.id)).length, 3);
+    const mine = await P.listOrphans(st, p.id, { fid: file.id });
+    assert.deepEqual(mine.map(o => o.tgt), [RE_TL[2], RE_TL[3]], 'sorted by gid within one re-import');
+    await countersMatch(st, p.id, 'before reattach');
+
+    const target = (await bySrc(st, p.id))['「別の文その一」'];
+    assert.equal(target.status, 'todo');
+    // A failed batch leaves entry, orphan and counters untouched.
+    const bad = { ...st, batch: async () => { throw new Error('injected batch failure'); } };
+    const statsBefore = await P.stats(bad, p.id);
+    const before = await snapAll(st);
+    await assert.rejects(() => P.reattachOrphan(bad, mine[0].id, target.id), /injected batch failure/);
+    assert.equal(await snapAll(st), before);
+    assert.deepEqual(await P.stats(bad, p.id), statsBefore);
+
+    const e = await P.reattachOrphan(st, mine[0].id, target.id);
+    assert.deepEqual([e.tgt, e.status], [RE_TL[2], 'draft']);
+    assert.deepEqual([(await st.get('entries', target.id)).tgt, (await st.get('entries', target.id)).status], [RE_TL[2], 'draft']);
+    assert.equal(await st.get('orphans', mine[0].id), undefined);
+    await countersMatch(st, p.id, 'reattachOrphan');
+
+    assert.equal(await P.discardOrphans(st, p.id, { ids: [] }), 0, 'empty id list discards nothing');
+    assert.equal(await P.discardOrphans(st, p.id, { fid: other.file.id }), 1);
+    assert.deepEqual((await P.listOrphans(st, p.id)).map(o => o.id), [mine[1].id]);
+    assert.equal(await P.discardOrphans(st, p.id, { ids: [mine[1].id] }), 1);
+    assert.equal((await st.all('orphans')).length, 0);
+  });
+}
+
 await t('folder import and re-parse report re-import counts', async () => {
   const st = createMemoryStore(), pr = await P.createProject(st, 'agg');
   await P.importFolderBatch(st, pr.id, [{ path: 'r.txt', bytes: enc(txtOf(RE_LINES)) }]);
