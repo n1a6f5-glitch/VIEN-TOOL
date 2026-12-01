@@ -84,7 +84,7 @@ async function run(viewport) {
     ]);
     const bkPath = await bk.path();
     const bkBytes = fs.readFileSync(bkPath);
-    ck(`${tag} backup download is non-empty gzip/json`, bkBytes.length > 0 && (bkBytes[0] === 0x1F || bkBytes[0] === 0x7B), String(bkBytes.length));
+    ck(`${tag} backup download is a non-empty ZIP`, bkBytes.length > 0 && bkBytes[0] === 0x50 && bkBytes[1] === 0x4B, String(bkBytes.length));
     await pg.keyboard.press('Escape');
 
     await newWorkspace(pg, 'Tes 2');

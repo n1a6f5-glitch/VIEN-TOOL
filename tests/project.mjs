@@ -135,12 +135,13 @@ await t('undo apply restores previous translations/status exactly', async () => 
   assert.equal(await P.undoApply(st, p.id), 0);
 });
 
-await t('backup → restore (gzip + plain) gives identical project; original untouched', async () => {
+await t('backup → restore (zip + legacy gzip + plain) gives identical project; original untouched', async () => {
   const st = createMemoryStore(), p = await P.createProject(st, 'Asli'); p.glossary = { 太郎: 'Taro' }; p.settings.quoteMode = 'curly'; await st.put('projects', p);
   const a = await P.addFile(st, p.id, 'a.ks', enc(KS), { path: 'scn/ch1/a.ks' }), s2 = await P.addFile(st, p.id, 'x.scn', SCN, { path: 'scn/ch2/x.scn' });
   for (const e of (await P.listEntries(st, p.id)).slice(0, 4)) await P.setTranslation(st, e.id, { tgt: 'TL ' + e.gid, status: 'done' });
-  for (const gz of [true, false]) {
-    const bytes = await B.exportProject(st, p.id, { gzip: gz }); if (gz) assert.equal(bytes[0], 0x1F);
+  for (const mode of ['zip', 'gzip', 'plain']) {
+    const bytes = mode === 'zip' ? await B.exportProject(st, p.id) : await B.exportProjectLegacy(st, p.id, { gzip: mode === 'gzip' });
+    if (mode === 'gzip') assert.equal(bytes[0], 0x1F);
     const st2 = createMemoryStore(), np = await B.importProject(st2, bytes);
     const p2 = await st2.get('projects', np); assert.deepEqual(p2.glossary, { 太郎: 'Taro' }); assert.equal(p2.settings.quoteMode, 'curly');
     const e1 = await P.listEntries(st, p.id), e2 = await P.listEntries(st2, np);

@@ -114,12 +114,12 @@ export async function openWorkspaceModal() {
 
   const newInp = h('input', { class: 'inp grow', placeholder: 'New workspace name...', 'data-testid': 'ws-new-name' });
   const restoreInp = h('input', {
-    type: 'file', accept: '.json,.gz,.kopipe,.vien', hidden: true, 'data-testid': 'ws-restore-input',
+    type: 'file', accept: '.zip,.vien,.json,.gz,.kopipe', hidden: true, 'data-testid': 'ws-restore-input',
     onchange: async () => {
       const f = restoreInp.files[0]; restoreInp.value = '';
       if (!f) return;
       try {
-        const res = await W.restoreProject(ctx.store, new Uint8Array(await f.arrayBuffer()));
+        const res = await W.restoreProject(ctx.store, f);
         ctx.proj = await P.ensureMigrated(ctx.store, res.project.id);
         toast(`Restored "${res.project.name}" (${res.entries} lines)`);
         close();
@@ -146,7 +146,7 @@ export async function openWorkspaceModal() {
         } }, 'Open') : null,
         h('button', { class: 'btn sm', onclick: async () => {
           const bk = await W.backupProject(ctx.store, p.id);
-          download(bk.filename, bk.bytes, bk.mime);
+          download(bk.filename, bk.blob, bk.mime);
           toast(`Backed up ${bk.filename}`);
         }, 'data-testid': 'ws-backup' }, 'Backup'),
         list.length > 1 ? h('button', { class: 'btn sm danger', onclick: async () => {

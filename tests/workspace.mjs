@@ -33,18 +33,20 @@ async function seedProject(name = 'Proyek Uji #1') {
   return { st, p };
 }
 
-await t('backupProject → restoreProject round-trips files and entries (gzip + plain)', async () => {
+await t('backupProject → restoreProject round-trips files and entries (zip + legacy gzip + plain)', async () => {
   const { st, p } = await seedProject();
   const e1 = await P.listEntries(st, p.id), f1 = await P.listFiles(st, p.id);
 
   const bk = await W.backupProject(st, p.id);
-  assert.ok(bk.bytes.length > 0);
-  const gz = bk.bytes[0] === 0x1F && bk.bytes[1] === 0x8B;
-  assert.match(bk.filename, gz ? /^vien-proyek-uji-1-\d{8}-\d{4}\.json\.gz$/ : /^vien-proyek-uji-1-\d{8}-\d{4}\.json$/);
-  assert.equal(bk.mime, gz ? 'application/gzip' : 'application/json');
+  assert.ok(bk.blob instanceof Blob && bk.blob.size > 0);
+  const head = new Uint8Array(await bk.blob.slice(0, 4).arrayBuffer());
+  assert.deepEqual([...head], [0x50, 0x4B, 0x03, 0x04]);
+  assert.match(bk.filename, /^vien-proyek-uji-1-\d{8}-\d{4}\.vien\.zip$/);
+  assert.equal(bk.mime, 'application/zip');
 
-  const plain = await B.exportProject(st, p.id, { gzip: false });
-  for (const bytes of [bk.bytes, plain]) {
+  const plain = await B.exportProjectLegacy(st, p.id, { gzip: false });
+  const gz = await B.exportProjectLegacy(st, p.id, { gzip: true });
+  for (const bytes of [bk.blob, plain, gz]) {
     const st2 = createMemoryStore();
     const res = await W.restoreProject(st2, bytes);
     assert.notEqual(res.project.id, p.id);
@@ -59,7 +61,7 @@ await t('backupProject → restoreProject round-trips files and entries (gzip + 
 await t('restoreProject into the same store creates a new project and leaves the original intact', async () => {
   const { st, p } = await seedProject();
   const before = (await P.listEntries(st, p.id)).map(entryKey);
-  const res = await W.restoreProject(st, (await W.backupProject(st, p.id)).bytes);
+  const res = await W.restoreProject(st, (await W.backupProject(st, p.id)).blob);
   assert.notEqual(res.project.id, p.id);
   assert.equal((await P.listProjects(st)).length, 2);
   assert.deepEqual((await P.listEntries(st, p.id)).map(entryKey), before);
@@ -68,12 +70,12 @@ await t('restoreProject into the same store creates a new project and leaves the
 await t('backupProject falls back to "workspace" slug for names without [a-z0-9]', async () => {
   const st = createMemoryStore(), p = await P.createProject(st, '翻訳！');
   const bk = await W.backupProject(st, p.id);
-  assert.match(bk.filename, /^vien-workspace-\d{8}-\d{4}\.json(\.gz)?$/);
+  assert.match(bk.filename, /^vien-workspace-\d{8}-\d{4}\.vien\.zip$/);
 });
 
 await t('restoreProject accepts legacy kopipe-backup format and rejects garbage', async () => {
   const { st, p } = await seedProject();
-  const raw = await B.exportProject(st, p.id, { gzip: false });
+  const raw = await B.exportProjectLegacy(st, p.id, { gzip: false });
   const d = JSON.parse(new TextDecoder().decode(raw));
   d.format = 'kopipe-backup';
   const res = await W.restoreProject(createMemoryStore(), enc(JSON.stringify(d)));
