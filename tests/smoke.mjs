@@ -35,6 +35,17 @@ async function waitToast(pg, re) {
   return pg.textContent(tid('toast'));
 }
 
+// A small restore finishes faster than polling can catch, so record overlay appearances with a MutationObserver.
+async function watchBusy(pg) {
+  await pg.evaluate(() => {
+    window.__busySeen = false;
+    if (window.__busyObs) window.__busyObs.disconnect();
+    window.__busyObs = new MutationObserver(() => { if (document.querySelector('[data-testid="busy"]')) window.__busySeen = true; });
+    window.__busyObs.observe(document.body, { childList: true, subtree: true });
+  });
+}
+const busySeen = pg => pg.evaluate(() => window.__busySeen === true);
+
 async function newWorkspace(pg, name) {
   await pg.click(tid('ws-open'));
   await pg.fill(tid('ws-new-name'), name);
@@ -89,10 +100,19 @@ async function run(viewport) {
 
     await newWorkspace(pg, 'Tes 2');
     await pg.click(tid('ws-open'));
+    await watchBusy(pg);
+    await pg.setInputFiles(tid('ws-restore-input'), { name: 'rusak.zip', mimeType: 'application/zip', buffer: Buffer.from('bukan backup') });
+    const bad = await waitToast(pg, /Bukan file backup VIEN TOOL yang valid/);
+    await pg.waitForSelector(tid('busy'), { state: 'detached', timeout: 10000 });
+    ck(`${tag} failed restore shows busy overlay, then hides it and toasts the error`, await busySeen(pg) && !(await pg.$(tid('busy'))), bad);
+
+    await watchBusy(pg);
     await pg.setInputFiles(tid('ws-restore-input'), bkPath);
     const rs = await waitToast(pg, /Restored/);
     const m = /\((\d+) lines\)/.exec(rs);
     ck(`${tag} restore toast reports the same line count`, !!m && Number(m[1]) === lines, rs);
+    await pg.waitForSelector(tid('busy'), { state: 'detached', timeout: 10000 });
+    ck(`${tag} restore shows busy overlay and hides it afterwards`, await busySeen(pg) && !(await pg.$(tid('busy'))));
 
     await openEditor(pg);
     ck(`${tag} restored workspace keeps the translation`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-tgt')).inputValue()) === TL);

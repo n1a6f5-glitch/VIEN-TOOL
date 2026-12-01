@@ -37,7 +37,8 @@ async function* parseNdjson(chunks, size = ENTRY_CHUNK) {
   if (out.length) yield out;
 }
 
-export async function exportProject(store, pid, { deflate = true } = {}) {
+// onProgress({ done, total, label }) is optional and purely informational; output bytes do not depend on it.
+export async function exportProject(store, pid, { deflate = true, onProgress } = {}) {
   const project = await store.get('projects', pid); if (!project) throw new Error('Project not found');
   const { lastUndo: _undo, ...proj } = project;
   const rawFiles = await store.where('files', 'pid', pid);
@@ -50,7 +51,7 @@ export async function exportProject(store, pid, { deflate = true } = {}) {
   let entryCount = 0, buf = [], len = 0;
   const flush = async () => { if (buf.length) { await nd.write(enc.encode(buf.join('\n') + '\n')); buf = []; len = 0; } };
   try {
-    for (const f of rawFiles) {
+    for (const [i, f] of rawFiles.entries()) {
       const blob = await getFileBlob(store, f);
       // Old file records may still carry inline bytes; those belong in blobs/, not files.json.
       const { bytes: _b, tagStore: _t, ...meta } = f;
@@ -62,6 +63,7 @@ export async function exportProject(store, pid, { deflate = true } = {}) {
         buf.push(line); len += line.length + 1; entryCount++;
         if (len >= NDJSON_CHUNK_CHARS) await flush();
       }
+      if (onProgress) onProgress({ done: i + 1, total: rawFiles.length, label: 'file' });
     }
     await flush();
   } finally { await nd.close(); }
@@ -88,20 +90,25 @@ export async function exportProjectLegacy(store, pid, { gzip = typeof Compressio
 
 // Writes a restored project under a fresh pid. The project record goes in last so a half-written restore is
 // never listed; on any failure every row carrying the new pid is removed and the original error is rethrown.
-async function writeRestored(store, src) {
+async function writeRestored(store, src, onProgress) {
   const pid = uid(), fmap = new Map();
   const name = src.project.name + (await store.get('projects', src.project.id) ? ' (pulih)' : '');
   try {
     const fMeta = [];
     for (const f of src.files) {
       const fid = uid(); fmap.set(f.id, fid);
+      if (onProgress) onProgress({ done: fMeta.length, total: src.files.length, label: 'file' });
       const { bytes: _b, tagStore, ...rest } = f;
       await store.put('blobs', { id: fid, pid, bytes: await src.blobBytes(f), tagStore: tagStore || {} });
       fMeta.push({ ...rest, id: fid, pid, path: normPath(f.path || f.name) });
     }
+    if (onProgress) onProgress({ done: fMeta.length, total: src.files.length, label: 'file' });
     if (fMeta.length) await store.putMany('files', fMeta);
+    let written = 0;
     for await (const chunk of src.entryChunks()) {
       await store.putMany('entries', chunk.map(e => ({ ...e, id: uid(), pid, fid: fmap.get(e.fid) || e.fid })));
+      written += chunk.length;
+      if (onProgress) onProgress({ done: written, total: src.entryTotal || 0, label: 'baris' });
     }
     const proj = { ...src.project, id: pid, name, updatedAt: Date.now() };
     delete proj.lastUndo;
@@ -117,7 +124,7 @@ async function writeRestored(store, src) {
   }
 }
 
-async function importV3(store, input) {
+async function importV3(store, input, onProgress) {
   let z, manifest, project, files;
   try {
     z = await readZip(input);
@@ -134,11 +141,12 @@ async function importV3(store, input) {
   return writeRestored(store, {
     project, files,
     blobBytes: f => z.read(`blobs/${f.id}.bin`),
+    entryTotal: manifest.counts && manifest.counts.entries,
     entryChunks: () => (z.has('entries.ndjson') ? parseNdjson(z.stream('entries.ndjson')) : [])
-  });
+  }, onProgress);
 }
 
-async function importLegacy(store, bytes) {
+async function importLegacy(store, bytes, onProgress) {
   if (bytes[0] === 0x1F && bytes[1] === 0x8B) {
     if (typeof DecompressionStream === 'undefined') throw new Error('Browser does not support DecompressionStream');
     bytes = await pipe(bytes, new DecompressionStream('gzip'));
@@ -150,15 +158,16 @@ async function importLegacy(store, bytes) {
     project: d.project,
     files: d.files || [],
     blobBytes: async f => b64dec(f.bytes || ''),
+    entryTotal: entries.length,
     entryChunks: function* () { for (let i = 0; i < entries.length; i += ENTRY_CHUNK) yield entries.slice(i, i + ENTRY_CHUNK); }
-  });
+  }, onProgress);
 }
 
 // input: Uint8Array | ArrayBuffer | Blob/File. Detected by magic: PK\x03\x04 → v3 ZIP, 1f 8b → gzip JSON, else JSON.
-export async function importProject(store, input) {
+export async function importProject(store, input, { onProgress } = {}) {
   const isBlob = typeof Blob !== 'undefined' && input instanceof Blob;
   if (!isBlob && !(input instanceof Uint8Array)) input = new Uint8Array(input);
   const head = isBlob ? new Uint8Array(await input.slice(0, 4).arrayBuffer()) : input.subarray(0, 4);
-  if (head.length === 4 && head[0] === 0x50 && head[1] === 0x4B && head[2] === 0x03 && head[3] === 0x04) return importV3(store, input);
-  return importLegacy(store, isBlob ? new Uint8Array(await input.arrayBuffer()) : input);
+  if (head.length === 4 && head[0] === 0x50 && head[1] === 0x4B && head[2] === 0x03 && head[3] === 0x04) return importV3(store, input, onProgress);
+  return importLegacy(store, isBlob ? new Uint8Array(await input.arrayBuffer()) : input, onProgress);
 }

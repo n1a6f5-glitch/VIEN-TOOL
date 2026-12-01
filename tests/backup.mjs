@@ -269,5 +269,29 @@ for (const [label, mk] of ADAPTERS) {
   });
 }
 
+// ---------- progress callback ----------
+
+await t('onProgress: export and import (v3 + legacy) report monotonic progress ending at done === total', async () => {
+  const st = createMemoryStore(), p = await seed(st);
+  const nEntries = (await P.listEntries(st, p.id)).length;
+  const check = (calls, label, total) => {
+    const xs = calls.filter(c => c.label === label);
+    assert.ok(xs.length > 0, 'no ' + label + ' progress');
+    for (let i = 1; i < xs.length; i++) assert.ok(xs[i].done >= xs[i - 1].done, label + ' not monotonic');
+    assert.ok(xs.every(c => c.total === total), label + ' total');
+    assert.equal(xs.at(-1).done, total, label + ' last');
+  };
+  const exp = [];
+  const blob = await B.exportProject(st, p.id, { onProgress: c => exp.push(c) });
+  check(exp, 'file', 2);
+  for (const src of [blob, await B.exportProjectLegacy(st, p.id, { gzip: false })]) {
+    const imp = [], dst = createMemoryStore();
+    const np = await B.importProject(dst, src, { onProgress: c => imp.push(c) });
+    check(imp, 'file', 2);
+    check(imp, 'baris', nEntries);
+    assert.equal((await P.listEntries(dst, np)).length, nEntries);
+  }
+});
+
 console.log(`\nbackup tests: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

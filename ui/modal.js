@@ -3,7 +3,7 @@ import * as P from '../core/project.js';
 import * as W from '../core/services/workspace.js';
 import { ARCHIVE_HANDLERS } from '../core/archives/index.js';
 import { formatLog } from '../core/log.js';
-import { h, toast, toastError, copyText, download } from './dom.js';
+import { h, toast, toastError, copyText, download, withBusy } from './dom.js';
 import { ctx, render, markQcDirty } from './state.js';
 
 export function confirmModal({ title = 'Confirm', message = '', confirmLabel = 'Confirm', danger = false } = {}) {
@@ -118,13 +118,13 @@ export async function openWorkspaceModal() {
     onchange: async () => {
       const f = restoreInp.files[0]; restoreInp.value = '';
       if (!f) return;
-      try {
-        const res = await W.restoreProject(ctx.store, f);
+      await withBusy('Memulihkan backup…', async progress => {
+        const res = await W.restoreProject(ctx.store, f, { onProgress: progress });
         ctx.proj = await P.ensureMigrated(ctx.store, res.project.id);
         toast(`Restored "${res.project.name}" (${res.entries} lines)`);
         close();
         await render();
-      } catch (err) { toastError('Restore failed', err); }
+      });
     }
   });
 
@@ -144,17 +144,19 @@ export async function openWorkspaceModal() {
           localStorage.setItem('vien.pid', ctx.proj.id);
           markQcDirty(); close(); await render();
         } }, 'Open') : null,
-        h('button', { class: 'btn sm', onclick: async () => {
-          const bk = await W.backupProject(ctx.store, p.id);
+        h('button', { class: 'btn sm', onclick: () => withBusy('Membuat backup…', async progress => {
+          const bk = await W.backupProject(ctx.store, p.id, { onProgress: progress });
           download(bk.filename, bk.blob, bk.mime);
           toast(`Backed up ${bk.filename}`);
-        }, 'data-testid': 'ws-backup' }, 'Backup'),
+        }), 'data-testid': 'ws-backup' }, 'Backup'),
         list.length > 1 ? h('button', { class: 'btn sm danger', onclick: async () => {
           const ok = await confirmModal({ title: 'Delete Workspace', message: `Delete "${p.name}" and all its files?`, confirmLabel: 'Delete', danger: true });
           if (!ok) return;
-          await P.deleteProject(ctx.store, p.id);
-          if (ctx.proj && ctx.proj.id === p.id) ctx.proj = null;
-          close(); await render();
+          await withBusy('Menghapus workspace…', async () => {
+            await P.deleteProject(ctx.store, p.id);
+            if (ctx.proj && ctx.proj.id === p.id) ctx.proj = null;
+            close(); await render();
+          });
         } }, 'Delete') : null
       )
     );

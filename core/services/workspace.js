@@ -13,9 +13,10 @@ function stamp(d = new Date()) {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
 }
 
-export async function backupProject(store, pid) {
+// opts.onProgress({ done, total, label }) is forwarded to exportProject / importProject.
+export async function backupProject(store, pid, { onProgress } = {}) {
   const project = await store.get('projects', pid);
-  const blob = await exportProject(store, pid);
+  const blob = await exportProject(store, pid, { onProgress });
   return {
     filename: `vien-${slugify(project && project.name)}-${stamp()}.vien.zip`,
     blob,
@@ -24,8 +25,8 @@ export async function backupProject(store, pid) {
 }
 
 // input: File/Blob (preferred, read lazily) or Uint8Array.
-export async function restoreProject(store, input) {
-  const pid = await importProject(store, input);
+export async function restoreProject(store, input, { onProgress } = {}) {
+  const pid = await importProject(store, input, { onProgress });
   const project = await store.get('projects', pid);
   const entries = project && project.stats && typeof project.stats.total === 'number'
     ? project.stats.total

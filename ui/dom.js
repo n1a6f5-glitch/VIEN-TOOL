@@ -87,7 +87,16 @@ export function setStatus(text, mode = 'ready') {
   if (lbl) lbl.textContent = text;
 }
 
+// Two call shapes:
+//   withBusy(label, fn, { onProgress })  — overlay mode. Stable API: F2 swaps the look for a design-system
+//     component but keeps this signature and data-testid="busy". fn receives progress({ done, total, label })
+//     which updates the overlay text (and forwards to onProgress). Errors are shown via toastError and
+//     swallowed (returns undefined) so onclick handlers never leak unhandled rejections. While one overlay
+//     operation runs, further overlay calls are ignored to block double clicks.
+//   withBusy(btn, busyLabel, fn)  — legacy button mode, kept unchanged until F2 migrates its callers.
+let busyActive = false;
 export async function withBusy(btn, busyLabel, fn) {
+  if (typeof btn === 'string') return withBusyOverlay(btn, busyLabel, fn || {});
   const prevText = btn ? btn.textContent : '';
   if (btn) {
     btn.disabled = true;
@@ -101,6 +110,31 @@ export async function withBusy(btn, busyLabel, fn) {
       btn.disabled = false;
       btn.textContent = prevText;
     }
+    setStatus('Ready', 'ready');
+  }
+}
+
+async function withBusyOverlay(label, fn, { onProgress } = {}) {
+  if (busyActive) return undefined;
+  busyActive = true;
+  const text = h('span', { 'data-testid': 'busy-label' }, label);
+  const overlay = h('div', { class: 'busy-overlay', 'data-testid': 'busy', role: 'status', 'aria-live': 'polite' },
+    h('div', { class: 'busy-card' }, h('span', { class: 'busy-spin', 'aria-hidden': 'true' }), text));
+  document.body.append(overlay);
+  setStatus(label, 'busy');
+  const progress = p => {
+    const { done, total, label: unit } = p || {};
+    text.textContent = total > 0 ? `${label} — ${unit ? unit + ' ' : ''}${done}/${total}` : label;
+    if (onProgress) onProgress(p);
+  };
+  try {
+    return await fn(progress);
+  } catch (err) {
+    toastError(label.replace(/[….]+$/, ''), err);
+    return undefined;
+  } finally {
+    overlay.remove();
+    busyActive = false;
     setStatus('Ready', 'ready');
   }
 }
