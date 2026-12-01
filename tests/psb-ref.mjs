@@ -1,7 +1,25 @@
 import fs0 from 'node:fs';
 import { execFileSync as _ef } from 'node:child_process';
-const HAVE_REF = fs0.existsSync('./tests/ref/dump');
-if (HAVE_REF) { try { fs0.chmodSync('./tests/ref/dump', 0o755); } catch {} }
+import os0 from 'node:os';
+import path0 from 'node:path';
+import { createHash } from 'node:crypto';
+// The C++ dumper is an optional, locally built Linux binary that is not redistributed; only run it
+// when it is the exact binary pinned in tests/ref/dump.sha256.
+const REF_BIN = './tests/ref/dump';
+const refSkipReason = () => {
+  if (process.platform !== 'linux') return 'platform ' + process.platform;
+  if (!fs0.existsSync(REF_BIN)) return 'tests/ref/dump not present';
+  if (!fs0.existsSync('./tests/ref/dump.sha256')) return 'tests/ref/dump.sha256 missing';
+  const want = (fs0.readFileSync('./tests/ref/dump.sha256', 'utf8').trim().split(/\s+/)[0] || '').toLowerCase();
+  const got = createHash('sha256').update(fs0.readFileSync(REF_BIN)).digest('hex');
+  return got === want ? '' : 'checksum mismatch';
+};
+const REF_SKIP = refSkipReason();
+const HAVE_REF = !REF_SKIP;
+if (REF_SKIP) console.log(`SKIP C++ cross-check (${REF_SKIP})`);
+else { try { fs0.chmodSync(REF_BIN, 0o755); } catch { /* best effort */ } }
+const TMP = fs0.mkdtempSync(path0.join(os0.tmpdir(), 'vien-'));
+process.on('exit', () => { try { fs0.rmSync(TMP, { recursive: true, force: true }); } catch { /* best effort */ } });
 const execFileSync = (...a) => _ef(...a);
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -30,7 +48,7 @@ const tree = O([
   ['f', { t: 'float', v: 1.5 }], ['d', { t: 'double', v: -2.25 }], ['t', { t: 'bool', v: true }],
 ]);
 function check(tree, name, opts) {
-  const buf = buildPsb(tree, opts); const f = `/tmp/${name}.psb`; fs.writeFileSync(f, buf);
+  const buf = buildPsb(tree, opts); const f = path0.join(TMP, `${name}.psb`); fs.writeFileSync(f, buf);
   const psb = parsePsb(buf); const js = []; fmt(psb, psb.root, 'ROOT', 0, js);
   if (!HAVE_REF) { console.log('ok', name, '(JS only — C++ dumper not built)'); return; }
   const ref = execFileSync('./tests/ref/dump', [f]).toString().split('\n');
@@ -66,8 +84,8 @@ function roundTrip(label, raw, wrap) {
 }
 {
   const { r, out } = roundTrip('plain', plain);
-  fs.writeFileSync('/tmp/rt.psb', out);
-  if (HAVE_REF) { const ref = execFileSync('./tests/ref/dump', ['/tmp/rt.psb']).toString();
+  fs.writeFileSync(path0.join(TMP, 'rt.psb'), out);
+  if (HAVE_REF) { const ref = execFileSync('./tests/ref/dump', [path0.join(TMP, 'rt.psb')]).toString();
   assert.ok(ref.includes('Halo \\"dunia\\"'), 'C++ sees translated text');
   assert.ok(ref.includes('keep me'), 'other strings preserved'); }
   assert.ok(r.changed > 0);
@@ -280,8 +298,8 @@ function roundTrip(label, raw, wrap) {
   assert.ok(!outText.includes('今は休む'), 'no untranslated choice 2 left in tree');
 
   if (HAVE_REF) {
-    fs.writeFileSync('/tmp/rt-choice.psb', repCh.buf);
-    const refDump = execFileSync('./tests/ref/dump', ['/tmp/rt-choice.psb']).toString();
+    fs.writeFileSync(path0.join(TMP, 'rt-choice.psb'), repCh.buf);
+    const refDump = execFileSync('./tests/ref/dump', [path0.join(TMP, 'rt-choice.psb')]).toString();
     assert.ok(refDump.includes('Meski tenggorokanku rusak'), 'C++ reference dumper sees translated choice text');
     assert.ok(refDump.includes('[seladd text=\\"　Meski tenggorokanku rusak…\\" target=\\"*01_01\\"]'), 'C++ reference dumper sees translated runLineStr');
   }

@@ -337,4 +337,57 @@ await t('listEntriesPage onlyChoices returns only choice entries, never dialogue
   assert.equal(onlyCh.items.every(e => e.kind === 'C'), true);
 });
 
+// — F0-B: Find & Replace safety —
+const TAGKS = 'ふふ[heart]ですね[r]\r\nつづき[p]\r\n';
+const tokensOf = s => (s.match(/<T\d+>|<BR>/g) || []).join('');
+
+await t('replaceInTranslations never alters <T#>/<BR> tokens', async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'fr-tags');
+  await P.addFile(st, p.id, 'a.ks', enc(TAGKS));
+  const [e] = await P.listEntries(st, p.id); assert.equal(e.src, 'ふふ<T1>ですね<BR>つづき');
+  const tgt = 'T1 BR <T1> T1 dan BR <BR> T1 BR akhir';
+  await P.setTranslation(st, e.id, { tgt });
+  const cases = [
+    ['T1', 'X', {}], ['BR', 'X', {}], ['<T1>', 'X', {}], ['<BR>', 'X', {}],
+    ['<[^>]+>', 'X', { regex: true }], ['T\\d+|BR', 'Y', { regex: true }], ['.', '', { regex: true }]
+  ];
+  for (const [findText, replaceText, o] of cases) {
+    await P.setTranslation(st, e.id, { tgt });
+    await P.replaceInTranslations(st, p.id, { findText, replaceText, ...o });
+    const now = (await P.listEntries(st, p.id))[0].tgt;
+    assert.equal(tokensOf(now), tokensOf(tgt), `tokens changed for ${findText}: ${now}`);
+  }
+});
+
+await t('replaceInTranslations → undoApply restores tgt, status and stats', async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'fr-undo');
+  await P.addFile(st, p.id, 'b.txt', enc(TXT));
+  const es = await P.listEntries(st, p.id);
+  await P.setTranslation(st, es[0].id, { tgt: 'Halo halo', status: 'done' });
+  await P.setTranslation(st, es[1].id, { tgt: 'Halo dunia' });
+  const before = (await P.listEntries(st, p.id)).map(e => [e.tgt, e.tgtName, e.status]);
+  const statsBefore = await P.stats(st, p.id);
+  const r = await P.replaceInTranslations(st, p.id, { findText: 'halo', replaceText: 'hai', preserveCase: true });
+  assert.deepEqual(r, { replacedEntries: 2, occurrences: 3, canUndo: true });
+  assert.deepEqual((await P.listEntries(st, p.id)).map(e => e.tgt), ['Hai hai', 'Hai dunia']);
+  assert.equal(await P.undoApply(st, p.id), 2);
+  assert.deepEqual((await P.listEntries(st, p.id)).map(e => [e.tgt, e.tgtName, e.status]), before);
+  assert.deepEqual(await P.stats(st, p.id), statsBefore);
+  assert.deepEqual(await P.stats(st, p.id), await P.recount(st, p.id));
+});
+
+await t('replaceInTranslations scope: fid only touches that file; empty fids touches nothing', async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'fr-scope');
+  const a = await P.addFile(st, p.id, 'a.txt', enc(TXT)), b = await P.addFile(st, p.id, 'b.txt', enc(TXT));
+  for (const e of await P.listEntries(st, p.id)) await P.setTranslation(st, e.id, { tgt: 'kata kata' });
+  const r = await P.replaceInTranslations(st, p.id, { findText: 'kata', replaceText: 'word', fid: a.file.id });
+  assert.equal(r.replacedEntries, 2);
+  assert.deepEqual((await P.listEntries(st, p.id, { fid: a.file.id })).map(e => e.tgt), ['word word', 'word word']);
+  assert.deepEqual((await P.listEntries(st, p.id, { fid: b.file.id })).map(e => e.tgt), ['kata kata', 'kata kata']);
+  // listEntries treats fids: [] as "all entries"; an empty scope must never fall through to the whole project.
+  const r2 = await P.replaceInTranslations(st, p.id, { findText: 'kata', replaceText: 'X', fids: [] });
+  assert.deepEqual(r2, { replacedEntries: 0, occurrences: 0, canUndo: false });
+  assert.deepEqual((await P.listEntries(st, p.id, { fid: b.file.id })).map(e => e.tgt), ['kata kata', 'kata kata']);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

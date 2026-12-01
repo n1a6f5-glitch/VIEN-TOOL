@@ -1,16 +1,50 @@
 // VIEN service worker – network-first for app shell (fresh updates automatically, offline cache fallback).
-const VERSION = 'vien-v3.2.7';
+// <GENERATED:BEGIN>
+const VERSION = 'vien-v3.2.8';
 const SHELL = [
-  './', './index.html', './manifest.json', './app.js',
-  './ui/styles.css', './ui/dom.js', './ui/state.js', './ui/modal.js',
-  './ui/extract.js', './ui/repack.js', './ui/archive.js', './ui/batch.js', './ui/editor.js',
-  './core/util.js', './core/db.js', './core/qc.js', './core/backup.js', './core/project.js', './core/zip.js', './core/log.js',
-  './core/batch.js', './core/vndb.js', './core/engine-bridge.js', './core/engine-worker.js',
-  './core/io/source.js', './core/archives/index.js', './core/archives/pfs.js', './core/archives/xp3.js',
-  './core/engines/index.js', './core/engines/kirikiri.js', './core/engines/txt.js',
-  './core/engines/artemis.js', './core/engines/scn.js', './core/engines/vntp.js',
-  './icons/icon.svg'
+  './',
+  './app.js',
+  './core/archives/index.js',
+  './core/archives/pfs.js',
+  './core/archives/xp3.js',
+  './core/backup.js',
+  './core/batch.js',
+  './core/db.js',
+  './core/engine-bridge.js',
+  './core/engine-worker.js',
+  './core/engines/artemis.js',
+  './core/engines/index.js',
+  './core/engines/kirikiri.js',
+  './core/engines/scn.js',
+  './core/engines/txt.js',
+  './core/engines/vntp.js',
+  './core/io/source.js',
+  './core/log.js',
+  './core/project.js',
+  './core/qc.js',
+  './core/services/workspace.js',
+  './core/util.js',
+  './core/version.js',
+  './core/vndb.js',
+  './core/zip.js',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/icon.svg',
+  './icons/vn-bg.svg',
+  './index.html',
+  './manifest.json',
+  './ui/archive.js',
+  './ui/batch.js',
+  './ui/dom.js',
+  './ui/editor.js',
+  './ui/extract.js',
+  './ui/modal.js',
+  './ui/repack.js',
+  './ui/state.js',
+  './ui/styles.css'
 ];
+// <GENERATED:END>
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(

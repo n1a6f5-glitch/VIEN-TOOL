@@ -1,13 +1,18 @@
 {
   "name": "vien-tool",
-  "version": "3.2.5",
+  "version": "3.2.8",
   "private": true,
   "type": "module",
   "scripts": {
-    "lint": "eslint core",
-    "test": "node tests/golden.mjs && node tests/ks-ref.mjs && node tests/artemis-ref.mjs && node tests/psb-ref.mjs && node tests/project.mjs && node tests/zip.mjs && node tests/archive.mjs"
+    "lint": "eslint .",
+    "contract": "node tests/ui-contract.mjs",
+    "smoke": "node tests/smoke.mjs",
+    "gen:shell": "node scripts/gen-shell.mjs",
+    "test": "node tests/ui-contract.mjs && node tests/golden.mjs && node tests/ks-ref.mjs && node tests/artemis-ref.mjs && node tests/psb-ref.mjs && node tests/project.mjs && node tests/workspace.mjs && node tests/sw-shell.mjs && node tests/zip.mjs && node tests/archive.mjs"
   },
   "devDependencies": {
-    "eslint": "^9.17.0"
+    "eslint": "^9.17.0",
+    "globals": "^17.14.0",
+    "playwright": "^1.65.1"
   }
 }

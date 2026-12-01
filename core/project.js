@@ -8,7 +8,6 @@ import { analyzeTagSafety, stripTagsForAi, fixTags, validate, glossaryRules, CRI
 import { matchVndb, buildGls } from './vndb.js';
 import { createLog, summarizeLog, formatLog } from './log.js';
 
-export const APP_VERSION = '2.0.0';
 export const SCHEMA_VERSION = 2;
 export const STATUS = ['todo', 'draft', 'done', 'flag'];
 export const SCRIPT_EXTS = ['.ks', '.txt', '.ast', '.scn', '.json'];
@@ -1089,6 +1088,16 @@ export async function qcFixTags(store, pid, ids) {
   return upd.length;
 }
 
+// Scoped wrapper over qcFixTags for the "Fix All Tags" button; empty scope means the whole project.
+export async function fixAllTags(store, pid, { fid, fids, folder } = {}) {
+  // listEntries treats fids=[] as "no filter", so an empty folder scope must not fall through to every entry.
+  if (Array.isArray(fids) && !fids.length) return 0;
+  if (!fid && !fids && !folder) return qcFixTags(store, pid, null);
+  const ids = (await listEntries(store, pid, { fid, fids, folder })).map(e => e.id);
+  if (!ids.length) return 0;
+  return qcFixTags(store, pid, ids);
+}
+
 // ── Glossary / VNDB ─────────────────────────────────────
 export async function scanSpeakerNames(store, pid) {
   const freq = {};
@@ -1266,6 +1275,8 @@ export async function replaceInTranslations(store, pid, {
 } = {}) {
   const re = buildFindRegex(findText, { regex, matchCase, exactMatch });
   if (!re) return { replacedEntries: 0, occurrences: 0, canUndo: false };
+  // listEntries reads fids: [] as "no filter"; an empty scope must not rewrite the whole project.
+  if (Array.isArray(fids) && fids.length === 0) return { replacedEntries: 0, occurrences: 0, canUndo: false };
   const p = await ensureMigrated(store, pid);
   const es = await listEntries(store, pid, { fid, folder, fids });
   const exSet = excludeIds ? new Set(excludeIds) : null;

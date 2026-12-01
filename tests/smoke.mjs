@@ -1,57 +1,135 @@
-// Browser smoke: project -> add file -> edit card -> batch -> apply -> repack download. Uses real IndexedDB + service worker.
-import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(fs.existsSync('/opt/npm-tools/node_modules/playwright') ? '/opt/npm-tools/node_modules/playwright' : 'playwright');
-const root = path.resolve('.'); const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
-const srv = http.createServer((q, r) => { let p = path.join(root, decodeURIComponent(q.url.split('?')[0])); if (p.endsWith('/')) p += 'index.html'; fs.readFile(p, (e, d) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream' }); r.end(d); } }); }).listen(0);
-const port = srv.address().port, errors = [], checks = [];
-const ck = (n, ok, extra = '') => { checks.push(ok); console.log((ok ? '  ok  ' : 'FAIL  ') + n + (ok ? '' : ' ' + extra)); };
-const b = await chromium.launch(); const ctx = await b.newContext({ acceptDownloads: true, viewport: { width: 390, height: 800 } }); const pg = await ctx.newPage();
-pg.on('pageerror', e => errors.push(String(e))); pg.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-await pg.goto(`http://localhost:${port}/`);
-await pg.fill('#view input', 'Tes Proyek'); await pg.click('text=New Project');
-await pg.waitForSelector('#nav button.on');
-ck('lands on Files tab for empty project', (await pg.textContent('#nav button.on')) === 'Files');
-await pg.setInputFiles('.drop input', 'tests/fixtures/sample.ks');
-await pg.waitForSelector('.card');
-const n = await pg.$$eval('.card', e => e.length); ck('cards rendered (3)', n === 3, String(n));
-await pg.fill('.card:nth-child(2) textarea', 'Selamat pagi'); await pg.waitForTimeout(900);
-await pg.click('.card:nth-child(2) button:has-text("Done")'); await pg.waitForTimeout(300);
-ck('progress shows 1 done', /1\/3/.test(await pg.textContent('#prog')), await pg.textContent('#prog'));
-await pg.click('#nav button:has-text("Batch")'); await pg.click('button:has-text("Generate & Copy")');
-await pg.waitForFunction(() => document.querySelector('textarea[readonly]').value.length > 0); const batch = await pg.inputValue('textarea[readonly]'); ck('batch text has file header + ids', /FILE: sample\.ks/.test(batch) && /000002\./.test(batch) && !/000001\./.test(batch), batch.slice(0, 80));
-const ai = '```\n' + batch.split('\n').map(l => l.replace(/^(\d{6}\. (?:\([^)]*\)\s*|\[[^\]]*\]\s*)*).*$/, '$1~')).join('\n') + '\n```';
-await pg.fill('textarea:not([readonly])', ai); await pg.click('button:has-text("Apply")'); await pg.waitForSelector('.ok');
-ck('apply reports lines', /lines applied/.test(await pg.textContent('.ok')));
-await pg.click('#nav button:has-text("Files")');
-const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('button:has-text("Repack")')]);
-const out = fs.readFileSync(await dl.path(), 'utf8'); ck('repack has manual + batch translations', out.includes('Selamat pagi') && out.includes('~'), out.slice(0, 160));
-await pg.click('button:has-text("Log")'); await pg.waitForSelector('#log-modal');
-ck('file log modal opens with entries', /\[file\]/.test(await pg.textContent('#log-modal')));
-await pg.click('#log-modal button:has-text("Close")');
-// QC: a translation with Japanese leftovers is reported, odd English quotes are NOT reported
-await pg.click('#nav button:has-text("Backlog")'); await pg.waitForSelector('.card');
-await pg.fill('.card:nth-child(4) textarea', "I'm sure this has 'odd quotes and これは日本語です"); await pg.waitForTimeout(900);
-await pg.click('#nav button:has-text("QC")'); await pg.waitForFunction(() => /Untranslated JP \(1\)/.test(document.querySelector('#view').textContent));
-ck('QC lists Japanese leftover without odd quote noise', /Untranslated JP/.test(await pg.textContent('#view')), (await pg.textContent('#view')).slice(0, 200));
-// Glossary: VNDB mocked
-await pg.route('https://api.vndb.org/**', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: [{ id: 'c1', name: 'Yuu Tester', original: 'ユウ', aliases: [] }], more: false }) }));
-await pg.click('#nav button:has-text("Glossary")'); await pg.fill('input[placeholder^="VNDB ID"]', 'v17'); await pg.click('button:has-text("Fetch from VNDB")');
-await pg.waitForFunction(() => /VNDB characters/.test(document.querySelector('#view').textContent));
-ck('VNDB draft filled', /Yuu/.test(await pg.inputValue('#view textarea')), await pg.inputValue('#view textarea'));
-await pg.click('button:has-text("Save")', { timeout: 3000 }).catch(() => {});
-// backup -> delete -> restore via UI
-await pg.click('#nav button:has-text("Settings")');
-const [bk] = await Promise.all([pg.waitForEvent('download'), pg.click('button:has-text("Backup Project")')]);
-const bkPath = await bk.path(); ck('backup is gzip', fs.readFileSync(bkPath)[0] === 0x1F);
-await pg.click('#crumb'); await pg.waitForSelector('.proj');
-await pg.setInputFiles('input[type=file][accept]', bkPath); await pg.waitForFunction(() => /pulih|Tes Proyek/.test(document.querySelector('#crumb').textContent));
-await pg.click('#nav button:has-text("Backlog")'); await pg.waitForSelector('.card');
-ck('restored project has translations', (await pg.$$eval('.card textarea', e => e.map(x => x.value))).includes('Selamat pagi'));
-// reload: data persists, SW active
-await pg.reload(); await pg.waitForSelector('.card, #nav button');
-ck('project persisted after reload', /Tes Proyek/.test(await pg.textContent('#crumb')) || /pulih/.test(await pg.textContent('#crumb')));
-const sw = await pg.evaluate(async () => (await navigator.serviceWorker.ready).active.state); ck('service worker active', sw === 'activated', sw);
-ck('no console/page errors', !errors.length, errors.join(' | '));
-await b.close(); srv.close();
-console.log(checks.every(Boolean) ? 'SMOKE OK' : 'SMOKE FAIL'); process.exit(checks.every(Boolean) ? 0 : 1);
+// Browser smoke: workspace -> import -> edit -> backup/restore -> fix tags -> find & replace + undo -> repack.
+// Real IndexedDB + service worker, headless Chromium, run once per viewport. Selectors use data-testid only.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright';
+
+const root = path.resolve('.');
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const srv = http.createServer((q, r) => {
+  let p = path.join(root, decodeURIComponent(q.url.split('?')[0]));
+  if (p.endsWith(path.sep) || p.endsWith('/')) p = path.join(p, 'index.html');
+  fs.readFile(p, (e, d) => {
+    if (e) { r.writeHead(404); r.end(); return; }
+    r.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream' });
+    r.end(d);
+  });
+}).listen(0);
+const base = `http://localhost:${srv.address().port}/`;
+
+const VIEWPORTS = [{ width: 390, height: 800 }, { width: 1280, height: 800 }];
+const TL = 'Selamat pagi';
+const checks = [];
+const ck = (label, ok, extra = '') => { checks.push(ok); console.log((ok ? '  ok  ' : 'FAIL  ') + label + (ok ? '' : ' ' + extra)); };
+const tid = id => `[data-testid="${id}"]`;
+
+// Repacked scripts keep the source encoding; sniff the BOM so the check works for UTF-8 and UTF-16LE alike.
+function decode(buf) {
+  if (buf[0] === 0xFF && buf[1] === 0xFE) return new TextDecoder('utf-16le').decode(buf.subarray(2));
+  return new TextDecoder('utf-8').decode(buf);
+}
+
+async function waitToast(pg, re) {
+  await pg.waitForFunction(src => new RegExp(src).test(document.querySelector('[data-testid="toast"]').textContent), re.source, { timeout: 10000 });
+  return pg.textContent(tid('toast'));
+}
+
+async function newWorkspace(pg, name) {
+  await pg.click(tid('ws-open'));
+  await pg.fill(tid('ws-new-name'), name);
+  await pg.click(tid('ws-new'));
+  await pg.waitForSelector(tid('modal-workspace'), { state: 'detached' });
+}
+
+async function openEditor(pg) {
+  await pg.click(tid('nav-translate'));
+  await pg.click(tid('subtab-editor'));
+  await pg.waitForSelector(tid('entry-card'));
+}
+
+async function run(viewport) {
+  const tag = `[${viewport.width}x${viewport.height}]`;
+  const b = await chromium.launch();
+  const bctx = await b.newContext({ acceptDownloads: true, viewport });
+  const pg = await bctx.newPage();
+  const errors = [];
+  pg.on('pageerror', e => errors.push(String(e)));
+  pg.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+
+  try {
+    await pg.goto(base);
+    await pg.waitForSelector(tid('nav-extract'));
+
+    await newWorkspace(pg, 'Tes');
+    await pg.click(tid('nav-extract'));
+    await pg.setInputFiles(tid('import-file-input'), 'tests/fixtures/sample.ks');
+    const imp = await waitToast(pg, /baris dimuat/);
+    const lines = parseInt(imp, 10);
+    ck(`${tag} import sample.ks yields 3 lines`, lines === 3, imp);
+
+    await openEditor(pg);
+    const cards = await pg.$$(tid('entry-card'));
+    ck(`${tag} editor shows 3 cards`, cards.length === 3, String(cards.length));
+    const card2 = pg.locator(tid('entry-card')).nth(1);
+    await card2.locator(tid('entry-tgt')).fill(TL);
+    await card2.locator(tid('entry-done')).click();
+    await pg.waitForFunction(() => document.querySelectorAll('[data-testid="entry-card"]')[1].classList.contains('done'));
+    ck(`${tag} second card marked done`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-done')).textContent()) === 'Reopen');
+
+    await pg.click(tid('ws-open'));
+    const [bk] = await Promise.all([
+      pg.waitForEvent('download'),
+      pg.click(`${tid('ws-row')}[data-ws-name="Tes"] ${tid('ws-backup')}`)
+    ]);
+    const bkPath = await bk.path();
+    const bkBytes = fs.readFileSync(bkPath);
+    ck(`${tag} backup download is non-empty gzip/json`, bkBytes.length > 0 && (bkBytes[0] === 0x1F || bkBytes[0] === 0x7B), String(bkBytes.length));
+    await pg.keyboard.press('Escape');
+
+    await newWorkspace(pg, 'Tes 2');
+    await pg.click(tid('ws-open'));
+    await pg.setInputFiles(tid('ws-restore-input'), bkPath);
+    const rs = await waitToast(pg, /Restored/);
+    const m = /\((\d+) lines\)/.exec(rs);
+    ck(`${tag} restore toast reports the same line count`, !!m && Number(m[1]) === lines, rs);
+
+    await openEditor(pg);
+    ck(`${tag} restored workspace keeps the translation`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-tgt')).inputValue()) === TL);
+
+    await pg.click(tid('fix-tags'));
+    const fx = await waitToast(pg, /Fixed tags on \d+ lines/);
+    ck(`${tag} fix all tags runs`, /Fixed tags on \d+ lines/.test(fx), fx);
+
+    await pg.click(tid('find-replace-open'));
+    await pg.fill(tid('fr-find'), 'Selamat');
+    await pg.fill(tid('fr-replace'), 'Halo');
+    await pg.waitForFunction(() => /1 occurrences in 1 lines/.test(document.querySelector('[data-testid="fr-info"]').textContent));
+    await pg.click(tid('fr-apply'));
+    await pg.waitForFunction(() => /^Replaced/.test(document.querySelector('[data-testid="fr-result"]').textContent));
+    ck(`${tag} find & replace replaces one occurrence`, /Replaced 1 occurrences in 1 lines/.test(await pg.textContent(tid('fr-result'))), await pg.textContent(tid('fr-result')));
+    await pg.click(tid('fr-undo'));
+    await pg.waitForFunction(() => /^Restored/.test(document.querySelector('[data-testid="fr-result"]').textContent));
+    ck(`${tag} undo restores one line`, /Restored 1 lines/.test(await pg.textContent(tid('fr-result'))), await pg.textContent(tid('fr-result')));
+    await pg.click(tid('fr-close'));
+    await pg.waitForSelector(tid('modal-find-replace'), { state: 'detached' });
+    await pg.waitForSelector(tid('entry-card'));
+    ck(`${tag} translation is back after undo`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-tgt')).inputValue()) === TL);
+
+    await pg.click(tid('nav-repack'));
+    const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click(tid('repack-file'))]);
+    const out = decode(fs.readFileSync(await dl.path()));
+    ck(`${tag} repacked script contains the translation`, out.includes(TL), out.slice(0, 160));
+  } catch (err) {
+    ck(`${tag} scenario completed`, false, String(err && err.stack || err));
+  } finally {
+    ck(`${tag} no console/page errors`, !errors.length, errors.join(' | '));
+    await b.close();
+  }
+}
+
+for (const vp of VIEWPORTS) await run(vp);
+srv.close();
+const ok = checks.every(Boolean);
+console.log(ok ? 'SMOKE OK' : 'SMOKE FAIL');
+process.exit(ok ? 0 : 1);

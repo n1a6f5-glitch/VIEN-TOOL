@@ -1,5 +1,6 @@
 // ui/modal.js – In-app modals: Confirm, Formats registry, Log inspector, Workspaces, Find & Replace.
 import * as P from '../core/project.js';
+import * as W from '../core/services/workspace.js';
 import { ARCHIVE_HANDLERS } from '../core/archives/index.js';
 import { formatLog } from '../core/log.js';
 import { h, toast, toastError, copyText, download } from './dom.js';
@@ -111,14 +112,14 @@ export async function openWorkspaceModal() {
   const onKey = e => { if (e.key === 'Escape') close(); };
   const close = () => { document.removeEventListener('keydown', onKey); bg.remove(); };
 
-  const newInp = h('input', { class: 'inp grow', placeholder: 'New workspace name...' });
+  const newInp = h('input', { class: 'inp grow', placeholder: 'New workspace name...', 'data-testid': 'ws-new-name' });
   const restoreInp = h('input', {
-    type: 'file', accept: '.json,.gz,.kopipe', hidden: true,
+    type: 'file', accept: '.json,.gz,.kopipe,.vien', hidden: true, 'data-testid': 'ws-restore-input',
     onchange: async () => {
       const f = restoreInp.files[0]; restoreInp.value = '';
       if (!f) return;
       try {
-        const res = await P.restoreProject(ctx.store, new Uint8Array(await f.arrayBuffer()));
+        const res = await W.restoreProject(ctx.store, new Uint8Array(await f.arrayBuffer()));
         ctx.proj = await P.ensureMigrated(ctx.store, res.project.id);
         toast(`Restored "${res.project.name}" (${res.entries} lines)`);
         close();
@@ -130,7 +131,7 @@ export async function openWorkspaceModal() {
   const rows = list.map(p => {
     const active = ctx.proj && ctx.proj.id === p.id;
     const s = p.stats || { total: 0, done: 0 };
-    return h('div', {
+    return h('div', { 'data-testid': 'ws-row', 'data-ws-name': p.name,
       style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:' + (active ? 'var(--surface-3)' : 'var(--bg)')
     },
       h('div', {},
@@ -144,10 +145,10 @@ export async function openWorkspaceModal() {
           markQcDirty(); close(); await render();
         } }, 'Open') : null,
         h('button', { class: 'btn sm', onclick: async () => {
-          const bk = await P.backupProject(ctx.store, p.id);
-          download(bk.filename, bk.bytes, 'application/gzip');
+          const bk = await W.backupProject(ctx.store, p.id);
+          download(bk.filename, bk.bytes, bk.mime);
           toast(`Backed up ${bk.filename}`);
-        } }, 'Backup'),
+        }, 'data-testid': 'ws-backup' }, 'Backup'),
         list.length > 1 ? h('button', { class: 'btn sm danger', onclick: async () => {
           const ok = await confirmModal({ title: 'Delete Workspace', message: `Delete "${p.name}" and all its files?`, confirmLabel: 'Delete', danger: true });
           if (!ok) return;
@@ -163,7 +164,7 @@ export async function openWorkspaceModal() {
     class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
     onclick: e => { if (e.target === bg) close(); }
   },
-    h('div', { class: 'modal-card', style: 'max-width:600px' },
+    h('div', { class: 'modal-card', style: 'max-width:600px', 'data-testid': 'modal-workspace' },
       h('div', { class: 'modal-head' }, h('h3', {}, 'Workspaces & Backup'), h('button', { class: 'btn sm', onclick: close }, 'Close')),
       h('div', { class: 'input-row', style: 'margin-bottom:12px' },
         newInp,
@@ -172,8 +173,8 @@ export async function openWorkspaceModal() {
           ctx.proj = p;
           localStorage.setItem('vien.pid', p.id);
           markQcDirty(); close(); await render();
-        } }, 'New Workspace'),
-        h('button', { class: 'btn sm', onclick: () => restoreInp.click() }, 'Restore Backup'),
+        }, 'data-testid': 'ws-new' }, 'New Workspace'),
+        h('button', { class: 'btn sm', onclick: () => restoreInp.click(), 'data-testid': 'ws-restore' }, 'Restore Backup'),
         restoreInp
       ),
       h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, ...rows)
@@ -184,53 +185,131 @@ export async function openWorkspaceModal() {
 }
 
 export function openFindReplaceModal(files) {
+  let changed = false, closed = false, busy = false, seq = 0, timer = null;
   const onKey = e => { if (e.key === 'Escape') close(); };
-  const close = () => { document.removeEventListener('keydown', onKey); bg.remove(); };
-  const findInp = h('input', { class: 'inp grow', placeholder: 'Find in translations...' });
-  const repInp = h('input', { class: 'inp grow', placeholder: 'Replace with...' });
-  const caseChk = h('input', { type: 'checkbox' });
-  const info = h('div', { class: 'dim' }, 'Type a query to scan.');
-
-  const scan = async () => {
-    const q = findInp.value;
-    if (!q) { info.textContent = 'Type a query to scan.'; return []; }
-    const all = await P.listEntries(ctx.store, ctx.proj.id, {});
-    const needle = caseChk.checked ? q : q.toLowerCase();
-    const hits = all.filter(e => {
-      const t = e.tgt || '';
-      return caseChk.checked ? t.includes(needle) : t.toLowerCase().includes(needle);
-    });
-    info.textContent = `${hits.length} matching lines found across ${files.length} files.`;
-    return hits;
+  const close = () => {
+    if (closed) return;
+    closed = true; clearTimeout(timer);
+    document.removeEventListener('keydown', onKey); bg.remove();
+    if (changed) render();
   };
-  findInp.oninput = scan;
-  caseChk.onchange = scan;
+
+  const findInp = h('input', { class: 'inp grow', placeholder: 'Find...', 'data-testid': 'fr-find' });
+  const repInp = h('input', { class: 'inp grow', placeholder: 'Replace with...', 'data-testid': 'fr-replace' });
+  const regexChk = h('input', { type: 'checkbox' });
+  const caseChk = h('input', { type: 'checkbox' });
+  const wordChk = h('input', { type: 'checkbox' });
+  const keepCaseChk = h('input', { type: 'checkbox' });
+  const tlOnlyChk = h('input', { type: 'checkbox' });
+  const targetSel = h('select', { class: 'inp' },
+    h('option', { value: 'tgt' }, 'Translation'),
+    h('option', { value: 'speaker' }, 'Speaker name')
+  );
+  const scopeSel = h('select', { class: 'inp' },
+    h('option', { value: '' }, 'Whole project'),
+    ...files.map(f => h('option', { value: f.id }, f.path || f.name))
+  );
+  const info = h('div', { class: 'dim', 'data-testid': 'fr-info' }, 'Type a query to preview.');
+  const result = h('div', { class: 'dim', 'data-testid': 'fr-result' });
+
+  // Returns null when a single-file scope is selected but cannot be resolved, so a stale or
+  // empty selection never silently widens to the whole project.
+  const buildOpts = () => {
+    const opts = {
+      findText: findInp.value,
+      replaceText: repInp.value,
+      targetField: targetSel.value === 'speaker' ? 'speaker' : 'tgt',
+      regex: regexChk.checked,
+      matchCase: caseChk.checked,
+      exactMatch: wordChk.checked,
+      preserveCase: keepCaseChk.checked,
+      translatedOnly: tlOnlyChk.checked
+    };
+    if (scopeSel.value) {
+      if (!files.some(f => f.id === scopeSel.value)) return null;
+      opts.fid = scopeSel.value;
+    }
+    return opts;
+  };
+
+  const preview = async () => {
+    const my = ++seq;
+    const opts = buildOpts();
+    if (!opts) { info.textContent = 'Selected file is no longer available.'; return; }
+    if (!opts.findText) { info.textContent = 'Type a query to preview.'; return; }
+    const re = P.buildFindRegex(opts.findText, opts);
+    if (!re) { info.textContent = 'Invalid pattern.'; return; }
+    const es = await P.listEntries(ctx.store, ctx.proj.id, { fid: opts.fid });
+    if (my !== seq || closed) return;
+    // Mirror the filters of replaceInTranslations so the preview matches what Replace will do.
+    let occ = 0, lines = 0;
+    for (const e of es) {
+      if (opts.translatedOnly && (!e.tgt || !e.tgt.trim())) continue;
+      const text = opts.targetField === 'speaker' ? (e.tgtName || e.name || '') : (e.tgt && e.tgt.trim() ? e.tgt : '');
+      const n = P.countSafeMatches(text, re);
+      if (n) { occ += n; lines++; }
+    }
+    info.textContent = `${occ} occurrences in ${lines} lines`;
+  };
+  const schedule = () => { clearTimeout(timer); timer = setTimeout(preview, 250); };
+  for (const el of [findInp, repInp]) el.addEventListener('input', schedule);
+  for (const el of [regexChk, caseChk, wordChk, keepCaseChk, tlOnlyChk, targetSel, scopeSel]) el.addEventListener('change', schedule);
+
+  const undoBtn = h('button', { class: 'btn', disabled: true, 'data-testid': 'fr-undo', onclick: async () => {
+    if (busy) return;
+    busy = true; undoBtn.disabled = true;
+    try {
+      const n = await P.undoApply(ctx.store, ctx.proj.id);
+      if (n) { changed = true; markQcDirty(); }
+      ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
+      result.textContent = `Restored ${n} lines.`;
+      await preview();
+    } catch (err) { toastError('Undo failed', err); } finally { busy = false; }
+  } }, 'Undo');
+
+  const replaceBtn = h('button', { class: 'btn primary', 'data-testid': 'fr-apply', onclick: async () => {
+    if (busy) return;
+    const opts = buildOpts();
+    if (!opts) return toast('Selected file is no longer available');
+    if (!opts.findText) return toast('Type a query first');
+    if (!P.buildFindRegex(opts.findText, opts)) return toast('Invalid pattern');
+    busy = true; replaceBtn.disabled = true;
+    try {
+      const r = await P.replaceInTranslations(ctx.store, ctx.proj.id, opts);
+      if (r.replacedEntries) { changed = true; markQcDirty(); }
+      ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
+      result.textContent = `Replaced ${r.occurrences} occurrences in ${r.replacedEntries} lines.`;
+      undoBtn.disabled = !r.canUndo;
+      await preview();
+    } catch (err) { toastError('Replace failed', err); } finally { busy = false; replaceBtn.disabled = false; }
+  } }, 'Replace All');
 
   const bg = h('div', {
     class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
     onclick: e => { if (e.target === bg) close(); }
   },
-    h('div', { class: 'modal-card' },
+    h('div', { class: 'modal-card', 'data-testid': 'modal-find-replace' },
       h('div', { class: 'modal-head' }, h('h3', {}, 'Find & Replace'), h('button', { class: 'btn sm', onclick: close }, 'Close')),
       h('div', { class: 'container', style: 'gap:10px' },
         h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Find'), findInp),
         h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Replace'), repInp),
-        h('label', { class: 'chk' }, caseChk, 'Case sensitive'),
+        h('div', { class: 'btn-row', style: 'flex-wrap:wrap' },
+          h('label', { class: 'chk' }, regexChk, 'Regex'),
+          h('label', { class: 'chk' }, caseChk, 'Match case'),
+          h('label', { class: 'chk' }, wordChk, 'Whole word'),
+          h('label', { class: 'chk' }, keepCaseChk, 'Preserve case'),
+          h('label', { class: 'chk' }, tlOnlyChk, 'Translated only')
+        ),
+        h('div', { class: 'input-row' },
+          h('div', { class: 'field-group grow' }, h('label', { class: 'field-label' }, 'Target'), targetSel),
+          h('div', { class: 'field-group grow' }, h('label', { class: 'field-label' }, 'Scope'), scopeSel)
+        ),
         info,
+        result,
         h('div', { class: 'btn-row', style: 'justify-content:flex-end' },
-          h('button', { class: 'btn', onclick: close }, 'Cancel'),
-          h('button', { class: 'btn primary', onclick: async () => {
-            const hits = await scan();
-            if (!hits.length) return toast('No matches');
-            const q = findInp.value;
-            const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseChk.checked ? 'g' : 'gi');
-            for (const e of hits) {
-              await P.setTranslation(ctx.store, e.id, { tgt: (e.tgt || '').replace(re, repInp.value) });
-            }
-            markQcDirty();
-            toast(`Replaced in ${hits.length} lines`);
-            close(); await render();
-          } }, 'Replace All')
+          h('button', { class: 'btn', onclick: close, 'data-testid': 'fr-close' }, 'Close'),
+          undoBtn,
+          replaceBtn
         )
       )
     )
