@@ -96,6 +96,7 @@ export async function renderRepack(v) {
   }
 
   const repackZipBtn = h('button', {
+    'data-testid': 'repack-zip',
     class: 'btn primary', disabled: !files.length,
     onclick: () => withBusy(repackZipBtn, 'Repacking...', async () => {
       const targetFiles = S.onlyTranslatedZip ? files.filter(f => f.stats && f.stats.done > 0) : files;
@@ -177,7 +178,7 @@ export async function renderRepack(v) {
         h('td', { style: 'text-align:right;white-space:nowrap' },
           h('button', { class: 'btn sm', onclick: async () => openLogModal(await ctx.store.get('files', f.id) || f, true) }, 'Log'),
           ' ',
-          h('button', { class: 'btn sm primary', onclick: async () => {
+          h('button', { class: 'btn sm primary', 'data-testid': 'repack-file', onclick: async () => {
             try {
               const r = await P.repackFile(ctx.store, f.id, repackOpts());
               download(r.name, r.bytes);

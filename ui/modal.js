@@ -112,9 +112,9 @@ export async function openWorkspaceModal() {
   const onKey = e => { if (e.key === 'Escape') close(); };
   const close = () => { document.removeEventListener('keydown', onKey); bg.remove(); };
 
-  const newInp = h('input', { class: 'inp grow', placeholder: 'New workspace name...' });
+  const newInp = h('input', { class: 'inp grow', placeholder: 'New workspace name...', 'data-testid': 'ws-new-name' });
   const restoreInp = h('input', {
-    type: 'file', accept: '.json,.gz,.kopipe,.vien', hidden: true,
+    type: 'file', accept: '.json,.gz,.kopipe,.vien', hidden: true, 'data-testid': 'ws-restore-input',
     onchange: async () => {
       const f = restoreInp.files[0]; restoreInp.value = '';
       if (!f) return;
@@ -131,7 +131,7 @@ export async function openWorkspaceModal() {
   const rows = list.map(p => {
     const active = ctx.proj && ctx.proj.id === p.id;
     const s = p.stats || { total: 0, done: 0 };
-    return h('div', {
+    return h('div', { 'data-testid': 'ws-row', 'data-ws-name': p.name,
       style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:' + (active ? 'var(--surface-3)' : 'var(--bg)')
     },
       h('div', {},
@@ -148,7 +148,7 @@ export async function openWorkspaceModal() {
           const bk = await W.backupProject(ctx.store, p.id);
           download(bk.filename, bk.bytes, bk.mime);
           toast(`Backed up ${bk.filename}`);
-        } }, 'Backup'),
+        }, 'data-testid': 'ws-backup' }, 'Backup'),
         list.length > 1 ? h('button', { class: 'btn sm danger', onclick: async () => {
           const ok = await confirmModal({ title: 'Delete Workspace', message: `Delete "${p.name}" and all its files?`, confirmLabel: 'Delete', danger: true });
           if (!ok) return;
@@ -164,7 +164,7 @@ export async function openWorkspaceModal() {
     class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
     onclick: e => { if (e.target === bg) close(); }
   },
-    h('div', { class: 'modal-card', style: 'max-width:600px' },
+    h('div', { class: 'modal-card', style: 'max-width:600px', 'data-testid': 'modal-workspace' },
       h('div', { class: 'modal-head' }, h('h3', {}, 'Workspaces & Backup'), h('button', { class: 'btn sm', onclick: close }, 'Close')),
       h('div', { class: 'input-row', style: 'margin-bottom:12px' },
         newInp,
@@ -173,8 +173,8 @@ export async function openWorkspaceModal() {
           ctx.proj = p;
           localStorage.setItem('vien.pid', p.id);
           markQcDirty(); close(); await render();
-        } }, 'New Workspace'),
-        h('button', { class: 'btn sm', onclick: () => restoreInp.click() }, 'Restore Backup'),
+        }, 'data-testid': 'ws-new' }, 'New Workspace'),
+        h('button', { class: 'btn sm', onclick: () => restoreInp.click(), 'data-testid': 'ws-restore' }, 'Restore Backup'),
         restoreInp
       ),
       h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, ...rows)
@@ -194,8 +194,8 @@ export function openFindReplaceModal(files) {
     if (changed) render();
   };
 
-  const findInp = h('input', { class: 'inp grow', placeholder: 'Find...' });
-  const repInp = h('input', { class: 'inp grow', placeholder: 'Replace with...' });
+  const findInp = h('input', { class: 'inp grow', placeholder: 'Find...', 'data-testid': 'fr-find' });
+  const repInp = h('input', { class: 'inp grow', placeholder: 'Replace with...', 'data-testid': 'fr-replace' });
   const regexChk = h('input', { type: 'checkbox' });
   const caseChk = h('input', { type: 'checkbox' });
   const wordChk = h('input', { type: 'checkbox' });
@@ -209,8 +209,8 @@ export function openFindReplaceModal(files) {
     h('option', { value: '' }, 'Whole project'),
     ...files.map(f => h('option', { value: f.id }, f.path || f.name))
   );
-  const info = h('div', { class: 'dim' }, 'Type a query to preview.');
-  const result = h('div', { class: 'dim' });
+  const info = h('div', { class: 'dim', 'data-testid': 'fr-info' }, 'Type a query to preview.');
+  const result = h('div', { class: 'dim', 'data-testid': 'fr-result' });
 
   // Returns null when a single-file scope is selected but cannot be resolved, so a stale or
   // empty selection never silently widens to the whole project.
@@ -255,7 +255,7 @@ export function openFindReplaceModal(files) {
   for (const el of [findInp, repInp]) el.addEventListener('input', schedule);
   for (const el of [regexChk, caseChk, wordChk, keepCaseChk, tlOnlyChk, targetSel, scopeSel]) el.addEventListener('change', schedule);
 
-  const undoBtn = h('button', { class: 'btn', disabled: true, onclick: async () => {
+  const undoBtn = h('button', { class: 'btn', disabled: true, 'data-testid': 'fr-undo', onclick: async () => {
     if (busy) return;
     busy = true; undoBtn.disabled = true;
     try {
@@ -267,7 +267,7 @@ export function openFindReplaceModal(files) {
     } catch (err) { toastError('Undo failed', err); } finally { busy = false; }
   } }, 'Undo');
 
-  const replaceBtn = h('button', { class: 'btn primary', onclick: async () => {
+  const replaceBtn = h('button', { class: 'btn primary', 'data-testid': 'fr-apply', onclick: async () => {
     if (busy) return;
     const opts = buildOpts();
     if (!opts) return toast('Selected file is no longer available');
@@ -288,7 +288,7 @@ export function openFindReplaceModal(files) {
     class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
     onclick: e => { if (e.target === bg) close(); }
   },
-    h('div', { class: 'modal-card' },
+    h('div', { class: 'modal-card', 'data-testid': 'modal-find-replace' },
       h('div', { class: 'modal-head' }, h('h3', {}, 'Find & Replace'), h('button', { class: 'btn sm', onclick: close }, 'Close')),
       h('div', { class: 'container', style: 'gap:10px' },
         h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Find'), findInp),
@@ -307,7 +307,7 @@ export function openFindReplaceModal(files) {
         info,
         result,
         h('div', { class: 'btn-row', style: 'justify-content:flex-end' },
-          h('button', { class: 'btn', onclick: close }, 'Close'),
+          h('button', { class: 'btn', onclick: close, 'data-testid': 'fr-close' }, 'Close'),
           undoBtn,
           replaceBtn
         )

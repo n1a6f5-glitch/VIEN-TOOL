@@ -63,6 +63,7 @@ export async function renderEditor(v) {
   }, 'Run QC Scan');
 
   const fixTagsBtn = h('button', {
+    'data-testid': 'fix-tags',
     class: 'btn sm',
     onclick: () => withBusy(fixTagsBtn, 'Fixing...', async () => {
       const n = await P.fixAllTags(ctx.store, p.id, { fids: fids || undefined });
@@ -101,7 +102,7 @@ export async function renderEditor(v) {
       class: 'chip' + (S.onlyChoices ? ' on' : ''),
       onclick: () => { S.onlyChoices = !S.onlyChoices; S.page = 1; render(); }
     }, 'Choices'),
-    h('button', { class: 'btn sm', style: 'margin-left:auto', onclick: () => openFindReplaceModal(files) }, 'Find & Replace'),
+    h('button', { class: 'btn sm', style: 'margin-left:auto', onclick: () => openFindReplaceModal(files), 'data-testid': 'find-replace-open' }, 'Find & Replace'),
     qcBtn,
     fixTagsBtn,
     h('label', { class: 'chk' }, prevChk, 'VN Preview')
@@ -132,6 +133,7 @@ export async function renderEditor(v) {
 
     listBox.replaceChildren(...res.items.map(e => {
       const ta = h('textarea', {
+        'data-testid': 'entry-tgt',
         placeholder: 'Enter translation...',
         value: e.tgt || '',
         onfocus: () => {
@@ -153,7 +155,7 @@ export async function renderEditor(v) {
       });
 
       const spk = e.tgtName ? `${e.name} → ${e.tgtName}` : (e.name || 'Narasi');
-      const card = h('div', { class: 'card ' + (e.status || '') },
+      const card = h('div', { class: 'card ' + (e.status || ''), 'data-testid': 'entry-card', 'data-gid': e.gid },
         h('div', { class: 'card-head' },
           h('div', {},
             h('span', { class: 'badge' }, spk),
@@ -165,6 +167,7 @@ export async function renderEditor(v) {
             h('button', { class: 'btn sm', onclick: () => copyText(e.src, 'JP copied') }, 'Copy JP'),
             h('button', {
               class: 'btn sm ' + (e.status === 'done' ? '' : 'primary'),
+              'data-testid': 'entry-done',
               onclick: async () => {
                 const nextSt = e.status === 'done' ? 'draft' : 'done';
                 await P.setTranslation(ctx.store, e.id, { tgt: ta.value, status: nextSt });

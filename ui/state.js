@@ -101,6 +101,7 @@ export async function renderNav() {
 
     return h('button', {
       class: 'nav-item' + (S.tool === t.id ? ' on' : ''),
+      'data-testid': 'nav-' + t.id,
       onclick: () => {
         S.tool = t.id;
         lsSet('vien.tool', t.id);

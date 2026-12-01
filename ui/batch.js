@@ -33,6 +33,7 @@ export async function renderTranslate(v) {
       ['editor', 'Editor & QC']
     ].map(([id, lbl]) => h('button', {
       class: 'subtab' + (S.subtab === id ? ' on' : ''),
+      'data-testid': 'subtab-' + id,
       onclick: () => { S.subtab = id; lsSet('vien.subtab', id); render(); }
     }, lbl))
   );

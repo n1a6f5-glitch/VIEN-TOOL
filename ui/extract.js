@@ -75,7 +75,7 @@ export async function renderExtract(v) {
   }
 
   const fileInp = h('input', {
-    type: 'file', multiple: true, accept: '.ks,.txt,.ast,.scn,.json,' + getArchiveAcceptExts(), hidden: true,
+    type: 'file', multiple: true, accept: '.ks,.txt,.ast,.scn,.json,' + getArchiveAcceptExts(), hidden: true, 'data-testid': 'import-file-input',
     onchange: () => {
       const list = [...fileInp.files]; fileInp.value = '';
       if (list.length) importItems(list.map(f => ({ name: f.name, path: f.name, file: f })), false);
@@ -163,6 +163,7 @@ export async function renderExtract(v) {
   v.append(
     h('div', {
       class: 'panel',
+      'data-testid': 'drop-zone',
       ondragover: e => { e.preventDefault(); pathInp.style.borderColor = 'var(--accent)'; },
       ondragleave: () => { pathInp.style.borderColor = ''; },
       ondrop: async e => {
@@ -175,7 +176,7 @@ export async function renderExtract(v) {
       h('div', { class: 'panel-body' },
         h('div', { class: 'input-row' },
           pathInp,
-          h('button', { class: 'btn', onclick: () => fileInp.click() }, 'File'),
+          h('button', { class: 'btn', onclick: () => fileInp.click(), 'data-testid': 'import-file' }, 'File'),
           h('button', { class: 'btn', onclick: () => dirInp.click() }, 'Folder'),
           fileInp, dirInp
         ),
