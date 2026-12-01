@@ -587,7 +587,30 @@ export function formatReimportSummary(agg) {
   return `${(a.kept || 0) + (a.normalized || 0)} baris dipertahankan, ${a.moved || 0} dipindah, ${a.flagged || 0} perlu dicek, ${a.orphaned || 0} yatim`;
 }
 
+// Takes a safety snapshot before a destructive bulk operation when opts.snapshots (a manager from
+// core/snapshot.js) is given. A skipped or failed snapshot only warns, unless opts.requireSnapshot is set:
+// then nothing is written and the operation throws. Returns null when no manager was passed.
+async function preSnapshot(store, pid, label, opts) {
+  const mgr = opts && opts.snapshots;
+  if (!mgr) return null;
+  if (opts.onSnapshot) opts.onSnapshot({ phase: 'start' });
+  let res;
+  try {
+    const r = await mgr.snapshotProject(store, pid, label);
+    res = r && r.skipped ? { ok: false, skipped: true, reason: r.reason } : { ok: true, name: r && r.name };
+  } catch (e) {
+    res = { ok: false, error: String((e && e.message) || e) };
+  } finally {
+    if (opts.onSnapshot) opts.onSnapshot({ phase: 'end', ...res });
+  }
+  if (!res.ok && opts.requireSnapshot) {
+    throw new Error(`Snapshot pengaman gagal (${res.reason || res.error}); operasi dibatalkan`);
+  }
+  return res;
+}
+
 export async function removeAllFiles(store, pid, opts = {}) {
+  const snapshot = await preSnapshot(store, pid, 'hapus-semua', opts);
   const p = await ensureMigrated(store, pid);
   const delOpts = opts && opts.onProgress ? { onProgress: opts.onProgress } : undefined;
   await store.deleteWhere('entries', 'pid', pid, delOpts);
@@ -609,6 +632,7 @@ export async function removeAllFiles(store, pid, opts = {}) {
     p.nextOrder = 1;
     await touch(store, p);
   }
+  return { snapshot };
 }
 
 export async function removeFile(store, fid, opts = {}) {
@@ -1523,7 +1547,10 @@ export async function renameSpeakerGlobally(store, pid, rawName, translatedName)
 }
 
 // Re-parse all stored files in IndexedDB using the updated parser while keeping all existing translations
-export async function reparseStoredFiles(store, pid, { onProgress, scnLang, astLang } = {}) {
+// opts.snapshots / requireSnapshot / onSnapshot: see preSnapshot; the snapshot is taken before any read-modify-write.
+export async function reparseStoredFiles(store, pid, opts = {}) {
+  const { onProgress, scnLang, astLang } = opts;
+  const snapshot = await preSnapshot(store, pid, 'reparse', opts);
   const files = await listFiles(store, pid);
   let updatedFiles = 0, addedLines = 0, keptLines = 0;
   const reimport = emptyReimport();
@@ -1544,5 +1571,5 @@ export async function reparseStoredFiles(store, pid, { onProgress, scnLang, astL
     addReimport(reimport, r.report);
   }
   await recount(store, pid);
-  return { updatedFiles, addedLines, keptLines, reimport };
+  return { updatedFiles, addedLines, keptLines, reimport, snapshot };
 }

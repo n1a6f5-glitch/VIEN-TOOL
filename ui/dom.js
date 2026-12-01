@@ -90,7 +90,8 @@ export function setStatus(text, mode = 'ready') {
 // Two call shapes:
 //   withBusy(label, fn, { onProgress })  — overlay mode. Stable API: F2 swaps the look for a design-system
 //     component but keeps this signature and data-testid="busy". fn receives progress({ done, total, label })
-//     which updates the overlay text (and forwards to onProgress). Errors are shown via toastError and
+//     which updates the overlay text (and forwards to onProgress); progress({ text }) shows `text` as-is, e.g.
+//     a temporary phase such as a safety snapshot, until the next call. Errors are shown via toastError and
 //     swallowed (returns undefined) so onclick handlers never leak unhandled rejections. While one overlay
 //     operation runs, further overlay calls are ignored to block double clicks.
 //   withBusy(btn, busyLabel, fn)  — legacy button mode, kept unchanged until F2 migrates its callers.
@@ -123,6 +124,7 @@ async function withBusyOverlay(label, fn, { onProgress } = {}) {
   document.body.append(overlay);
   setStatus(label, 'busy');
   const progress = p => {
+    if (p && typeof p.text === 'string') { text.textContent = p.text; return; }
     const { done, total, label: unit } = p || {};
     text.textContent = total > 0 ? `${label} — ${unit ? unit + ' ' : ''}${done}/${total}` : label;
     if (onProgress) onProgress(p);

@@ -2,9 +2,25 @@
 import * as P from '../core/project.js';
 import { detectArchive, getArchiveAcceptExts } from '../core/archives/index.js';
 import { createArchiveSource } from '../core/io/source.js';
-import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut, lsSet } from './dom.js';
+import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut, lsGet, lsSet } from './dom.js';
 import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav, resolveScopeFids } from './state.js';
 import { confirmModal, openLogModal } from './modal.js';
+
+const SNAP_TEXT = 'Membuat snapshot pengaman…';
+
+// Options for destructive bulk operations: a safety snapshot is taken first and the overlay shows that phase,
+// then returns to the operation's own label. "vien.snapshotRequired" = '1' makes a missing snapshot abort.
+function snapshotOpts(progress, label) {
+  return {
+    snapshots: ctx.snapshots,
+    requireSnapshot: lsGet('vien.snapshotRequired') === '1',
+    onSnapshot: e => progress({ text: e.phase === 'start' ? SNAP_TEXT : label })
+  };
+}
+
+function reportSnapshot(res) {
+  if (res && !res.ok) logOut(`Peringatan: snapshot pengaman ${res.skipped ? 'dilewati' : 'gagal'} (${res.reason || res.error}); operasi tetap dijalankan.`);
+}
 
 const SCRIPT_EXT_RE = /\.(ks|txt|ast|scn|json)$/i;
 
@@ -144,12 +160,14 @@ export async function renderExtract(v) {
       const pb = createProgressBox('Re-parsing');
       progHolder.replaceChildren(pb.box);
       const r = await P.reparseStoredFiles(ctx.store, ctx.proj.id, {
+        ...snapshotOpts(progress, 'Mem-parse ulang semua file…'),
         scnLang: S.scnLang, astLang: S.astLang,
         onProgress: p => {
           pb.update(p.index, p.total, p.name);
           progress({ done: p.index, total: p.total, label: 'file' });
         }
       });
+      reportSnapshot(r.snapshot);
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
       logOut(`Re-parse ${r.updatedFiles} file (+${r.addedLines} baru, ${r.keptLines} TL aman).`);
@@ -170,8 +188,9 @@ export async function renderExtract(v) {
         danger: true
       });
       if (!ok) return;
-      await withBusy(clearBtn, 'Menghapus...', async () => {
-        await P.removeAllFiles(ctx.store, ctx.proj.id);
+      await withBusy('Menghapus semua file…', async progress => {
+        const r = await P.removeAllFiles(ctx.store, ctx.proj.id, snapshotOpts(progress, 'Menghapus semua file…'));
+        reportSnapshot(r && r.snapshot);
         markQcDirty();
         ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
         logOut(`Semua ${files.length} file dihapus.`);

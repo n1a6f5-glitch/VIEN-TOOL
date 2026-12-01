@@ -24,6 +24,7 @@ const SHELL = [
   './core/project.js',
   './core/qc.js',
   './core/services/workspace.js',
+  './core/snapshot.js',
   './core/util.js',
   './core/version.js',
   './core/vndb.js',

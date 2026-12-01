@@ -91,9 +91,9 @@ export async function exportProjectLegacy(store, pid, { gzip = typeof Compressio
 
 // Writes a restored project under a fresh pid. The project record goes in last so a half-written restore is
 // never listed; on any failure every row carrying the new pid is removed and the original error is rethrown.
-async function writeRestored(store, src, onProgress) {
+async function writeRestored(store, src, onProgress, nameOverride) {
   const pid = uid(), fmap = new Map();
-  const name = src.project.name + (await store.get('projects', src.project.id) ? ' (pulih)' : '');
+  const name = nameOverride || (src.project.name + (await store.get('projects', src.project.id) ? ' (pulih)' : ''));
   try {
     const fMeta = [];
     for (const f of src.files) {
@@ -130,7 +130,7 @@ async function writeRestored(store, src, onProgress) {
   }
 }
 
-async function importV3(store, input, onProgress) {
+async function importV3(store, input, onProgress, name) {
   let z, manifest, project, files;
   try {
     z = await readZip(input);
@@ -150,10 +150,10 @@ async function importV3(store, input, onProgress) {
     entryTotal: manifest.counts && manifest.counts.entries,
     entryChunks: () => (z.has('entries.ndjson') ? parseNdjson(z.stream('entries.ndjson')) : []),
     orphanChunks: () => (z.has('orphans.ndjson') ? parseNdjson(z.stream('orphans.ndjson')) : [])
-  }, onProgress);
+  }, onProgress, name);
 }
 
-async function importLegacy(store, bytes, onProgress) {
+async function importLegacy(store, bytes, onProgress, name) {
   if (bytes[0] === 0x1F && bytes[1] === 0x8B) {
     if (typeof DecompressionStream === 'undefined') throw new Error('Browser does not support DecompressionStream');
     bytes = await pipe(bytes, new DecompressionStream('gzip'));
@@ -167,14 +167,15 @@ async function importLegacy(store, bytes, onProgress) {
     blobBytes: async f => b64dec(f.bytes || ''),
     entryTotal: entries.length,
     entryChunks: function* () { for (let i = 0; i < entries.length; i += ENTRY_CHUNK) yield entries.slice(i, i + ENTRY_CHUNK); }
-  }, onProgress);
+  }, onProgress, name);
 }
 
 // input: Uint8Array | ArrayBuffer | Blob/File. Detected by magic: PK\x03\x04 → v3 ZIP, 1f 8b → gzip JSON, else JSON.
-export async function importProject(store, input, { onProgress } = {}) {
+// opts.name replaces the restored project's name (snapshot restores label their copy instead of " (pulih)").
+export async function importProject(store, input, { onProgress, name } = {}) {
   const isBlob = typeof Blob !== 'undefined' && input instanceof Blob;
   if (!isBlob && !(input instanceof Uint8Array)) input = new Uint8Array(input);
   const head = isBlob ? new Uint8Array(await input.slice(0, 4).arrayBuffer()) : input.subarray(0, 4);
-  if (head.length === 4 && head[0] === 0x50 && head[1] === 0x4B && head[2] === 0x03 && head[3] === 0x04) return importV3(store, input, onProgress);
-  return importLegacy(store, isBlob ? new Uint8Array(await input.arrayBuffer()) : input, onProgress);
+  if (head.length === 4 && head[0] === 0x50 && head[1] === 0x4B && head[2] === 0x03 && head[3] === 0x04) return importV3(store, input, onProgress, name);
+  return importLegacy(store, isBlob ? new Uint8Array(await input.arrayBuffer()) : input, onProgress, name);
 }

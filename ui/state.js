@@ -5,6 +5,7 @@ import { $, h, lsGet, lsSet, logOut } from './dom.js';
 export const ctx = {
   store: null,
   proj: null,
+  snapshots: null,
   swReg: null,
   lastSummary: null,
   activeArchive: null,
