@@ -13,20 +13,20 @@ function stamp(d = new Date()) {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
 }
 
-export async function backupProject(store, pid) {
+// opts.onProgress({ done, total, label }) is forwarded to exportProject / importProject.
+export async function backupProject(store, pid, { onProgress } = {}) {
   const project = await store.get('projects', pid);
-  const bytes = await exportProject(store, pid);
-  // exportProject only gzips when CompressionStream exists, so detect from the magic bytes instead of assuming.
-  const gz = bytes[0] === 0x1F && bytes[1] === 0x8B;
+  const blob = await exportProject(store, pid, { onProgress });
   return {
-    filename: `vien-${slugify(project && project.name)}-${stamp()}.json${gz ? '.gz' : ''}`,
-    bytes,
-    mime: gz ? 'application/gzip' : 'application/json'
+    filename: `vien-${slugify(project && project.name)}-${stamp()}.vien.zip`,
+    blob,
+    mime: 'application/zip'
   };
 }
 
-export async function restoreProject(store, bytes) {
-  const pid = await importProject(store, bytes);
+// input: File/Blob (preferred, read lazily) or Uint8Array.
+export async function restoreProject(store, input, { onProgress } = {}) {
+  const pid = await importProject(store, input, { onProgress });
   const project = await store.get('projects', pid);
   const entries = project && project.stats && typeof project.stats.total === 'number'
     ? project.stats.total

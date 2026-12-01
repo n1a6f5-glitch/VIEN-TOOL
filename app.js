@@ -1,5 +1,6 @@
 // VIEN — Minimalist VN Script & Archive Localization Workstation.
 import { createStore } from './core/db.js';
+import { createSnapshotManager, opfsDirProvider } from './core/snapshot.js';
 import { VERSION } from './core/version.js';
 import { $, lsSet, copyText, logOut, clearConsole } from './ui/dom.js';
 import { ctx, S, ensureWorkspace, registerRoutes, render } from './ui/state.js';
@@ -53,6 +54,7 @@ $('#con-clear').onclick = () => clearConsole();
 
 (async () => {
   ctx.store = await createStore('vien');
+  ctx.snapshots = createSnapshotManager(opfsDirProvider);
   try {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   } catch (e) { /* ignore */ }

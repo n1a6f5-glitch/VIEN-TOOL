@@ -2,9 +2,25 @@
 import * as P from '../core/project.js';
 import { detectArchive, getArchiveAcceptExts } from '../core/archives/index.js';
 import { createArchiveSource } from '../core/io/source.js';
-import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut, lsSet } from './dom.js';
+import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut, lsGet, lsSet } from './dom.js';
 import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav, resolveScopeFids } from './state.js';
 import { confirmModal, openLogModal } from './modal.js';
+
+const SNAP_TEXT = 'Membuat snapshot pengaman…';
+
+// Options for destructive bulk operations: a safety snapshot is taken first and the overlay shows that phase,
+// then returns to the operation's own label. "vien.snapshotRequired" = '1' makes a missing snapshot abort.
+function snapshotOpts(progress, label) {
+  return {
+    snapshots: ctx.snapshots,
+    requireSnapshot: lsGet('vien.snapshotRequired') === '1',
+    onSnapshot: e => progress({ text: e.phase === 'start' ? SNAP_TEXT : label })
+  };
+}
+
+function reportSnapshot(res) {
+  if (res && !res.ok) logOut(`Peringatan: snapshot pengaman ${res.skipped ? 'dilewati' : 'gagal'} (${res.reason || res.error}); operasi tetap dijalankan.`);
+}
 
 const SCRIPT_EXT_RE = /\.(ks|txt|ast|scn|json)$/i;
 
@@ -25,8 +41,13 @@ export async function renderExtract(v) {
     value: files.length ? `${files.length} file dimuat (${ctx.proj.stats ? ctx.proj.stats.total : 0} baris)` : ''
   });
 
-  async function importItems(items, isFolder = false) {
-    if (!items.length) return;
+  // One overlay spans archive inspection, script extraction and the import itself.
+  function importItemsBusy(items, isFolder = false) {
+    if (!items.length) return undefined;
+    return withBusy('Mengimpor file…', progress => importItems(items, isFolder, progress));
+  }
+
+  async function importItems(items, isFolder, progress) {
     if (!isFolder && items.length === 1 && /\.(pfs(?:\.\d+)?|xp3)$/i.test(items[0].name)) {
       const f = items[0].file || items[0];
       const src = createArchiveSource(f instanceof Blob ? f : new Uint8Array(await f.arrayBuffer()), items[0].name);
@@ -40,18 +61,20 @@ export async function renderExtract(v) {
           return toast('Tidak ada script di arsip');
         }
         const extracted = [];
-        for (const ent of scriptEntries) {
+        for (let i = 0; i < scriptEntries.length; i++) {
+          const ent = scriptEntries[i];
+          progress({ done: i + 1, total: scriptEntries.length, label: 'script' });
           extracted.push({ name: ent.path.split('/').pop(), path: ent.path, bytes: await handler.extract(src, ent) });
         }
         logOut(`Mengekstrak ${extracted.length} script dari ${items[0].name}...`);
-        await runImport(extracted);
+        await runImport(extracted, progress);
         return;
       }
     }
-    await runImport(items);
+    await runImport(items, progress);
   }
 
-  async function runImport(items) {
+  async function runImport(items, progress) {
     const { txtHint } = getEnginePrefs();
     const pb = createProgressBox('Mengekstrak');
     progHolder.replaceChildren(pb.box);
@@ -60,13 +83,20 @@ export async function renderExtract(v) {
       const sum = await P.importFolderBatch(ctx.store, ctx.proj.id, items, {
         txtHint, vntpFilter: false, scnLang: S.scnLang, astLang: S.astLang,
         onDuplicate: 'update', dryRun: false,
-        onProgress: p => pb.update(p.index, p.total, p.path)
+        onProgress: p => {
+          pb.update(p.index, p.total, p.path);
+          progress({ done: p.index, total: p.total, label: 'file' });
+        }
       });
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
       const ms = (performance.now() - t0).toFixed(0);
       logOut(`Extract selesai (${ms}ms): +${sum.importedFiles} baru, ${sum.updatedFiles} diperbarui, ${sum.totalEntries} baris.`);
-      toast(`${sum.totalEntries} baris dimuat`);
+      if (sum.updatedFiles) {
+        const line = P.formatReimportSummary(sum.reimport);
+        logOut(`Impor ulang: ${line}.`);
+        toast(line);
+      } else toast(`${sum.totalEntries} baris dimuat`);
       await render();
     } catch (err) {
       toastError('Extract gagal', err);
@@ -78,7 +108,7 @@ export async function renderExtract(v) {
     type: 'file', multiple: true, accept: '.ks,.txt,.ast,.scn,.json,' + getArchiveAcceptExts(), hidden: true, 'data-testid': 'import-file-input',
     onchange: () => {
       const list = [...fileInp.files]; fileInp.value = '';
-      if (list.length) importItems(list.map(f => ({ name: f.name, path: f.name, file: f })), false);
+      if (list.length) importItemsBusy(list.map(f => ({ name: f.name, path: f.name, file: f })), false);
     }
   });
 
@@ -89,7 +119,7 @@ export async function renderExtract(v) {
         name: f.name, path: f.webkitRelativePath ? stripTopFolder(f.webkitRelativePath) : f.name, file: f
       }));
       dirInp.value = '';
-      if (list.length) importItems(list, true);
+      if (list.length) importItemsBusy(list, true);
     }
   });
 
@@ -126,16 +156,24 @@ export async function renderExtract(v) {
 
   const reparseBtn = h('button', {
     class: 'btn', disabled: !files.length,
-    onclick: () => withBusy(reparseBtn, 'Re-parsing...', async () => {
+    onclick: () => withBusy('Mem-parse ulang semua file…', async progress => {
       const pb = createProgressBox('Re-parsing');
       progHolder.replaceChildren(pb.box);
       const r = await P.reparseStoredFiles(ctx.store, ctx.proj.id, {
+        ...snapshotOpts(progress, 'Mem-parse ulang semua file…'),
         scnLang: S.scnLang, astLang: S.astLang,
-        onProgress: p => pb.update(p.index, p.total, p.name)
+        onProgress: p => {
+          pb.update(p.index, p.total, p.name);
+          progress({ done: p.index, total: p.total, label: 'file' });
+        }
       });
+      reportSnapshot(r.snapshot);
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
       logOut(`Re-parse ${r.updatedFiles} file (+${r.addedLines} baru, ${r.keptLines} TL aman).`);
+      const line = P.formatReimportSummary(r.reimport);
+      logOut(`Re-parse: ${line}.`);
+      toast(line);
       await render();
     })
   }, 'Re-parse');
@@ -150,8 +188,9 @@ export async function renderExtract(v) {
         danger: true
       });
       if (!ok) return;
-      await withBusy(clearBtn, 'Menghapus...', async () => {
-        await P.removeAllFiles(ctx.store, ctx.proj.id);
+      await withBusy('Menghapus semua file…', async progress => {
+        const r = await P.removeAllFiles(ctx.store, ctx.proj.id, snapshotOpts(progress, 'Menghapus semua file…'));
+        reportSnapshot(r && r.snapshot);
         markQcDirty();
         ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
         logOut(`Semua ${files.length} file dihapus.`);
@@ -169,7 +208,7 @@ export async function renderExtract(v) {
       ondrop: async e => {
         e.preventDefault(); pathInp.style.borderColor = '';
         const { items, isFolder } = await collectDroppedItems(e.dataTransfer);
-        await importItems(items, isFolder);
+        await importItemsBusy(items, isFolder);
       }
     },
       h('div', { class: 'panel-head' }, h('span', {}, 'Input Sumber'), files.length ? h('span', { class: 'badge ok' }, `${files.length} file`) : null),

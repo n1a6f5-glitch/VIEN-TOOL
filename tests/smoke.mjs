@@ -35,6 +35,17 @@ async function waitToast(pg, re) {
   return pg.textContent(tid('toast'));
 }
 
+// A small restore finishes faster than polling can catch, so record overlay appearances with a MutationObserver.
+async function watchBusy(pg) {
+  await pg.evaluate(() => {
+    window.__busySeen = false;
+    if (window.__busyObs) window.__busyObs.disconnect();
+    window.__busyObs = new MutationObserver(() => { if (document.querySelector('[data-testid="busy"]')) window.__busySeen = true; });
+    window.__busyObs.observe(document.body, { childList: true, subtree: true });
+  });
+}
+const busySeen = pg => pg.evaluate(() => window.__busySeen === true);
+
 async function newWorkspace(pg, name) {
   await pg.click(tid('ws-open'));
   await pg.fill(tid('ws-new-name'), name);
@@ -63,10 +74,13 @@ async function run(viewport) {
 
     await newWorkspace(pg, 'Tes');
     await pg.click(tid('nav-extract'));
+    await watchBusy(pg);
     await pg.setInputFiles(tid('import-file-input'), 'tests/fixtures/sample.ks');
     const imp = await waitToast(pg, /baris dimuat/);
     const lines = parseInt(imp, 10);
     ck(`${tag} import sample.ks yields 3 lines`, lines === 3, imp);
+    await pg.waitForSelector(tid('busy'), { state: 'detached', timeout: 10000 });
+    ck(`${tag} import shows busy overlay and hides it afterwards`, await busySeen(pg) && !(await pg.$(tid('busy'))));
 
     await openEditor(pg);
     const cards = await pg.$$(tid('entry-card'));
@@ -78,21 +92,32 @@ async function run(viewport) {
     ck(`${tag} second card marked done`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-done')).textContent()) === 'Reopen');
 
     await pg.click(tid('ws-open'));
+    await pg.waitForFunction(() => /^Penyimpanan: [\d.]+ MB dari [\d.]+ MB \(persist: (ya|tidak)\)/.test((document.querySelector('[data-testid="ws-storage"]') || {}).textContent || ''), null, { timeout: 10000 });
+    ck(`${tag} workspace modal shows storage usage and persist state`, true);
     const [bk] = await Promise.all([
       pg.waitForEvent('download'),
       pg.click(`${tid('ws-row')}[data-ws-name="Tes"] ${tid('ws-backup')}`)
     ]);
     const bkPath = await bk.path();
     const bkBytes = fs.readFileSync(bkPath);
-    ck(`${tag} backup download is non-empty gzip/json`, bkBytes.length > 0 && (bkBytes[0] === 0x1F || bkBytes[0] === 0x7B), String(bkBytes.length));
+    ck(`${tag} backup download is a non-empty ZIP`, bkBytes.length > 0 && bkBytes[0] === 0x50 && bkBytes[1] === 0x4B, String(bkBytes.length));
     await pg.keyboard.press('Escape');
 
     await newWorkspace(pg, 'Tes 2');
     await pg.click(tid('ws-open'));
+    await watchBusy(pg);
+    await pg.setInputFiles(tid('ws-restore-input'), { name: 'rusak.zip', mimeType: 'application/zip', buffer: Buffer.from('bukan backup') });
+    const bad = await waitToast(pg, /Bukan file backup VIEN TOOL yang valid/);
+    await pg.waitForSelector(tid('busy'), { state: 'detached', timeout: 10000 });
+    ck(`${tag} failed restore shows busy overlay, then hides it and toasts the error`, await busySeen(pg) && !(await pg.$(tid('busy'))), bad);
+
+    await watchBusy(pg);
     await pg.setInputFiles(tid('ws-restore-input'), bkPath);
     const rs = await waitToast(pg, /Restored/);
     const m = /\((\d+) lines\)/.exec(rs);
     ck(`${tag} restore toast reports the same line count`, !!m && Number(m[1]) === lines, rs);
+    await pg.waitForSelector(tid('busy'), { state: 'detached', timeout: 10000 });
+    ck(`${tag} restore shows busy overlay and hides it afterwards`, await busySeen(pg) && !(await pg.$(tid('busy'))));
 
     await openEditor(pg);
     ck(`${tag} restored workspace keeps the translation`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-tgt')).inputValue()) === TL);

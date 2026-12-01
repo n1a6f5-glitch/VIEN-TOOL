@@ -7,6 +7,7 @@ import { sortGls, applyGls } from './util.js';
 import { analyzeTagSafety, stripTagsForAi, fixTags, validate, glossaryRules, CRIT_TYPES } from './qc.js';
 import { matchVndb, buildGls } from './vndb.js';
 import { createLog, summarizeLog, formatLog } from './log.js';
+import { matchEntries } from './match.js';
 
 export const SCHEMA_VERSION = 2;
 export const STATUS = ['todo', 'draft', 'done', 'flag'];
@@ -167,6 +168,9 @@ function applyStatDelta(statsObj, oldSt, newSt) {
   if (newSt && newSt in statsObj) statsObj[newSt]++;
 }
 
+// Per-project side tables (schema v3); they hold no data a project's files still need once it is cleared.
+const PID_SIDE_TABLES = ['history', 'batches', 'orphans'];
+
 async function putEntriesChunked(store, entries) {
   if (!entries.length) return;
   if (entries.length <= PUT_CHUNK) {
@@ -207,6 +211,7 @@ export async function deleteProject(store, pid, opts = {}) {
   await store.deleteWhere('files', 'pid', pid);
   try { await store.deleteWhere('blobs', 'pid', pid); } catch (e) { /* ignore if old store */ }
   try { await store.delete('handles', pid); } catch (e) { /* ignore */ }
+  for (const tb of PID_SIDE_TABLES) await store.deleteWhere(tb, 'pid', pid);
   await store.delete('projects', pid);
 }
 
@@ -215,6 +220,40 @@ async function touch(store, p) {
   await store.put('projects', p);
   getCache(store, p.id).proj = p;
 }
+
+// ensureMigrated hands out the cached project object itself; callers that change it before an atomic
+// write work on this copy so a failed batch cannot leave the cache ahead of the database.
+const draftProject = p => (p ? structuredClone(p) : p);
+
+// Writes `ops` and the project record in one atomic batch; the cache adopts `p` only once it is durable.
+async function commitWithProject(store, p, ops) {
+  p.updatedAt = Date.now();
+  await store.batch([...ops, { op: 'put', table: 'projects', rec: p }]);
+  getCache(store, p.id).proj = p;
+}
+
+// ── Undo history (schema v3 `history` table) ─────────────
+const HISTORY_MAX = 20;
+const undoItem = e => ({ id: e.id, tgt: e.tgt, tgtName: e.tgtName, status: e.status, note: e.note });
+const byNewest = (a, b) => b.ts - a.ts;
+
+// Ops that push one history item and drop the oldest beyond HISTORY_MAX; callers put them in the same batch as the
+// entry changes so an undo step can never exist without its change (or the other way round).
+async function historyOps(store, pid, { kind, label, items }) {
+  const rows = (await store.where('history', 'pid', pid)).sort(byNewest);
+  // Strictly increasing ts keeps the stack order exact even for operations within the same millisecond.
+  const ts = Math.max(Date.now(), rows.length ? rows[0].ts + 1 : 0);
+  const ops = [{ op: 'put', table: 'history', rec: { id: uid(), pid, ts, kind, label, items } }];
+  for (const old of rows.slice(HISTORY_MAX - 1)) ops.push({ op: 'delete', table: 'history', id: old.id });
+  return ops;
+}
+
+async function newestHistory(store, pid) {
+  const rows = (await store.where('history', 'pid', pid)).sort(byNewest);
+  return rows[0] || null;
+}
+
+const clip = (s, n = 30) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
 // Full recount & lazy v1->v2 migration: splits inline file.bytes/tagStore into `blobs` table and rebuilds cached counters.
 export async function recount(store, pid) {
@@ -269,17 +308,32 @@ export async function recount(store, pid) {
 
 export async function ensureMigrated(store, pid) {
   const c = getCache(store, pid);
-  if (c.proj && c.proj.schemaVersion === SCHEMA_VERSION && c.proj.stats && typeof c.proj.stats.total === 'number') {
+  if (c.proj && c.proj.schemaVersion === SCHEMA_VERSION && c.proj.stats && typeof c.proj.stats.total === 'number' && !c.proj.lastUndo) {
     return c.proj;
   }
-  const p = await store.get('projects', pid);
+  let p = await store.get('projects', pid);
   if (!p) return null;
   if (p.schemaVersion !== SCHEMA_VERSION || !p.stats || typeof p.stats.total !== 'number') {
     await recount(store, pid);
-    return getCache(store, pid).proj || store.get('projects', pid);
+    p = getCache(store, pid).proj || await store.get('projects', pid);
+  } else {
+    c.proj = p;
   }
-  c.proj = p;
-  return p;
+  if (p && p.lastUndo) await migrateLastUndo(store, p);
+  return getCache(store, pid).proj || p;
+}
+
+// Pre-v3 projects kept a single undo step on the record; it becomes the only history item, in the same batch that
+// drops the field, so the step is neither lost nor duplicated.
+async function migrateLastUndo(store, pc) {
+  const p = draftProject(pc);
+  const { ts, items } = p.lastUndo;
+  delete p.lastUndo;
+  const ops = Array.isArray(items) && items.length
+    ? [{ op: 'put', table: 'history', rec: { id: uid(), pid: p.id, ts: typeof ts === 'number' ? ts : Date.now(), kind: 'batch', label: 'Perubahan sebelumnya', items } }]
+    : [];
+  await store.batch([...ops, { op: 'put', table: 'projects', rec: p }]);
+  getCache(store, p.id).proj = p;
 }
 
 export async function getFileBlob(store, f) {
@@ -292,7 +346,7 @@ export async function getFileBlob(store, f) {
 
 // Import one script: extract with the project glossary, store original bytes + tagStore in `blobs`, metadata in `files`, entries in `entries`.
 export async function addFile(store, pid, name, bytes, opts = {}) {
-  const p = await ensureMigrated(store, pid); if (!p) throw new Error('Proyek tidak ada');
+  const p = draftProject(await ensureMigrated(store, pid)); if (!p) throw new Error('Proyek tidak ada');
   const sg = sortGls(p.glossary || {});
   const relPath = normPath(opts.path || name);
   const bName = baseName(relPath) || name;
@@ -330,38 +384,62 @@ export async function addFile(store, pid, name, bytes, opts = {}) {
     entryCount: entries.length, stats: fStats,
     logStatus: summarizeLog(logJson), importLog: logJson
   };
-  await store.put('blobs', { id: fid, pid, bytes: new Uint8Array(u8), tagStore: ex.tagStore });
-  await store.put('files', file);
-  await putEntriesChunked(store, entries);
   p.stats.total += fStats.total;
   p.stats.todo += fStats.todo;
   p.stats.done += fStats.done;
-  await touch(store, p);
+  await commitWithProject(store, p, [
+    { op: 'put', table: 'blobs', rec: { id: fid, pid, bytes: new Uint8Array(u8), tagStore: ex.tagStore } },
+    { op: 'put', table: 'files', rec: file },
+    { op: 'putMany', table: 'entries', recs: entries }
+  ]);
   const c = getCache(store, pid);
   if (c.files) c.files.push({ ...file });
   return { file, count: entries.length, skipped: ex.skipped || [], log: logJson };
 }
 
-// Update an existing file's source bytes while preserving translations whose idx+src or src match
-export async function updateFileSource(store, fid, bytes, opts = {}) {
-  const f = await store.get('files', fid); if (!f) throw new Error('File tidak ada');
-  const p = await ensureMigrated(store, f.pid); if (!p) throw new Error('Proyek tidak ada');
+const NOTE_TAGS = 'tag <T#> tidak cocok';
+const NOTE_SIMILAR = 'sumber berubah, periksa ulang';
+const SAMPLE_CAP = 20;
+const hasText = s => !!(s && s.trim());
+const clip60 = s => [...String(s || '')].slice(0, 60).join('');
+
+// Computes a full re-import of file `f` in memory and writes nothing. It advances `p.nextGid` and
+// `p.stats`, so callers hand it a draft copy of the project (see draftProject).
+async function planFileSource(store, f, p, bytes, opts) {
   const sg = sortGls(p.glossary || {});
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const log = opts.log || createLog({ cap: 500, meta: { name: f.name, path: f.path || f.name, size: u8.length } });
   const ex = await importScript(f.name, u8, { sg, ...opts, log });
 
-  const oldEntries = await store.where('entries', 'fid', fid);
+  const oldEntries = await store.where('entries', 'fid', f.id);
   oldEntries.sort((a, b) => a.gid - b.gid);
-  const byIdx = new Map(oldEntries.map(e => [String(e.idx), e]));
-  const bySrc = new Map();
-  for (const e of oldEntries) {
-    if (e.tgt && e.tgt.trim()) {
-      const k = (e.name || '') + '\0' + e.src;
-      if (!bySrc.has(k)) bySrc.set(k, []);
-      bySrc.get(k).push(e);
-    }
+  const lines = [];
+  for (let i = 0; i < ex.lines.length; i++) {
+    const m = LINE_RE.exec(ex.lines[i]); if (!m) continue;
+    lines.push({ idx: m[1], name: m[2], src: m[4] || '', lineIndex: i });
   }
+  const { pairs, unmatchedOld } = matchEntries(oldEntries, lines);
+  const pairAt = new Array(lines.length).fill(null);
+  for (const pr of pairs) pairAt[pr.newIndex] = pr;
+
+  const astLangChanged = ex.kind === 'ast' && ((f.meta && f.meta.astLang) || 'ja') !== ((ex.meta && ex.meta.astLang) || 'ja');
+  const initTr = ex.initialTranslations || null;
+  const ts = Date.now();
+  // kept/moved/normalized count pairs per tier and added counts lines without a pair; flagged counts lines this
+  // re-import marked `flag` (every `similar` pair plus pairs whose tags no longer fit the new source).
+  const report = {
+    total: lines.length, kept: 0, moved: 0, normalized: 0, flagged: 0, orphaned: 0, added: 0, removed: unmatchedOld.length,
+    samples: { kept: [], moved: [], normalized: [], flagged: [], orphaned: [], added: [] }
+  };
+  const sample = (cat, idx, src, tgt) => {
+    const a = report.samples[cat];
+    if (a.length < SAMPLE_CAP) a.push({ idx, src: clip60(src), tgt: clip60(tgt) });
+  };
+  const orphans = [];
+  const orphan = (e, reason) => {
+    orphans.push({ id: uid(), pid: f.pid, fid: f.id, ts, gid: e.gid, idx: e.idx, name: e.name, src: e.src, tgt: e.tgt, tgtName: e.tgtName || '', status: e.status, reason });
+    sample('orphaned', e.idx, e.src, e.tgt);
+  };
 
   const oldFs = f.stats || emptyStats();
   p.stats.total = Math.max(0, p.stats.total - oldFs.total);
@@ -370,70 +448,169 @@ export async function updateFileSource(store, fid, bytes, opts = {}) {
   const newEntries = [];
   const fStats = emptyStats();
   let kept = 0;
-
-  for (let i = 0; i < ex.lines.length; i++) {
-    const m = LINE_RE.exec(ex.lines[i]); if (!m) continue;
-    const idx = m[1], nm = m[2], body = m[4] || '';
-    let match = byIdx.get(String(idx));
-    if (!match || match.src !== body) {
-      const list = bySrc.get((nm || '') + '\0' + body);
-      if (list && list.length) match = list.shift();
-      else if (match && (!match.tgt || !match.tgt.trim())) match = null;
-    }
+  for (let k = 0; k < lines.length; k++) {
+    const { idx, name: nm, src: body, lineIndex: i } = lines[k];
+    const pr = pairAt[k], match = pr ? pr.old : null;
     const gid = (i < oldEntries.length) ? oldEntries[i].gid : p.nextGid++;
-    const astLangChanged = ex.kind === 'ast' && ((f.meta && f.meta.astLang) || 'ja') !== ((ex.meta && ex.meta.astLang) || 'ja');
-    const initTr = ex.initialTranslations || null;
     const init = initTr && initTr[idx];
-    let tgt = '', tgtName = '', status = 'todo', note;
-    if (astLangChanged && init && init.tgt && init.tgt.trim()) {
-      tgt = init.tgt;
-      tgtName = init.tgtName || '';
-      status = 'done';
+    const hasInit = !!(init && hasText(init.tgt));
+    const rec = { id: match ? match.id : uid(), pid: f.pid, fid: f.id, idx, gid, name: nm, src: body, tgt: '', tgtName: '', status: 'todo', kind: detectEntryKind(nm, body) };
+    let flagged = false;
+    if (astLangChanged) {
+      // The file now speaks another language: its own translations win; a stored one with no replacement is kept aside.
+      if (hasInit) { rec.tgt = init.tgt; rec.tgtName = init.tgtName || ''; rec.status = 'done'; kept++; }
+      else if (match && hasText(match.tgt)) orphan(match, 'lang_changed');
+    } else if (match && hasText(match.tgt)) {
+      rec.tgt = match.tgt;
+      rec.tgtName = match.tgtName || '';
+      if (pr.tier === 'similar') {
+        rec.status = 'flag';
+        rec.note = NOTE_SIMILAR;
+        rec.srcWas = match.src;
+        flagged = true;
+      } else {
+        rec.status = STATUS.includes(match.status) ? match.status : 'draft';
+        if (match.note !== undefined) rec.note = match.note;
+        if (match.srcWas !== undefined) rec.srcWas = match.srcWas;
+        if (!checkTags(body, rec.tgt)) { rec.status = 'flag'; rec.note = NOTE_TAGS; flagged = true; }
+      }
       kept++;
-    } else if (!astLangChanged && match && match.tgt && match.tgt.trim()) {
-      tgt = match.tgt;
-      tgtName = match.tgtName || '';
-      status = match.status === 'done' ? 'done' : 'draft';
-      if (!checkTags(body, tgt)) { status = 'flag'; note = 'tag <T#> tidak cocok'; }
-      kept++;
-    } else if (init && init.tgt && init.tgt.trim()) {
-      tgt = init.tgt;
-      tgtName = init.tgtName || '';
-      status = 'done';
+    } else if (hasInit) {
+      rec.tgt = init.tgt;
+      rec.tgtName = init.tgtName || '';
+      rec.status = 'done';
       kept++;
     }
-    const rec = { id: (match && match.id) || uid(), pid: f.pid, fid, idx, gid, name: nm, src: body, tgt, tgtName, status, kind: detectEntryKind(nm, body) };
-    if (note) rec.note = note;
+    if (!pr) { report.added++; sample('added', idx, body, rec.tgt); }
+    else if (pr.tier !== 'similar') {
+      const cat = pr.tier === 'exact' ? 'kept' : pr.tier;
+      report[cat]++;
+      sample(cat, idx, body, rec.tgt);
+    }
+    if (flagged) { report.flagged++; sample('flagged', idx, body, rec.tgt); }
     newEntries.push(rec);
     fStats.total++;
-    fStats[status]++;
+    fStats[rec.status]++;
   }
+  for (const e of unmatchedOld) if (hasText(e.tgt)) orphan(e, 'unmatched');
+  report.orphaned = orphans.length;
 
   if (ex.kind === 'scn' && newEntries.length === 0 && summarizeLog(log) === 'ok') {
     log.warn('entries', 'Berkas .scn menghasilkan 0 entri teks');
   }
   const logJson = log.toJSON ? log.toJSON() : { entries: log.entries || [], status: summarizeLog(log) };
-
-  await store.deleteWhere('entries', 'fid', fid);
-  await store.put('blobs', { id: fid, pid: f.pid, bytes: new Uint8Array(u8), tagStore: ex.tagStore });
-  f.size = u8.length;
-  f.kind = ex.kind;
-  f.meta = ex.meta;
-  f.entryCount = newEntries.length;
-  f.stats = fStats;
-  f.logStatus = summarizeLog(logJson);
-  f.importLog = logJson;
-  await store.put('files', f);
-  await putEntriesChunked(store, newEntries);
-
+  const file = {
+    ...f, size: u8.length, kind: ex.kind, meta: ex.meta,
+    entryCount: newEntries.length, stats: fStats, logStatus: summarizeLog(logJson), importLog: logJson
+  };
   p.stats.total += fStats.total;
   for (const k of STATUS) p.stats[k] += fStats[k];
-  await touch(store, p);
+  return { file, entries: newEntries, orphans, report, kept, u8, tagStore: ex.tagStore, skipped: ex.skipped || [], log: logJson };
+}
+
+// Re-import a file's source bytes. Translations follow their lines via tiered matching (core/match.js);
+// stored translations that no longer fit any line go to `orphans`. Everything lands in one atomic batch.
+export async function updateFileSource(store, fid, bytes, opts = {}) {
+  const f = await store.get('files', fid); if (!f) throw new Error('File tidak ada');
+  const pc = await ensureMigrated(store, f.pid); if (!pc) throw new Error('Proyek tidak ada');
+  const p = draftProject(pc);
+  const plan = await planFileSource(store, f, p, bytes, opts);
+  const ops = [
+    { op: 'deleteWhere', table: 'entries', field: 'fid', value: fid },
+    { op: 'put', table: 'blobs', rec: { id: fid, pid: f.pid, bytes: new Uint8Array(plan.u8), tagStore: plan.tagStore } },
+    { op: 'put', table: 'files', rec: plan.file },
+    { op: 'putMany', table: 'entries', recs: plan.entries }
+  ];
+  if (plan.orphans.length) ops.push({ op: 'putMany', table: 'orphans', recs: plan.orphans });
+  await commitWithProject(store, p, ops);
   getCache(store, f.pid).files = null;
-  return { file: f, count: newEntries.length, kept, skipped: ex.skipped || [], log: logJson };
+  return { file: plan.file, count: plan.entries.length, kept: plan.kept, skipped: plan.skipped, log: plan.log, report: plan.report };
+}
+
+// Same report updateFileSource would give for these bytes, without writing anything.
+export async function previewFileSource(store, fid, bytes, opts = {}) {
+  const f = await store.get('files', fid); if (!f) throw new Error('File tidak ada');
+  const pc = await ensureMigrated(store, f.pid); if (!pc) throw new Error('Proyek tidak ada');
+  return (await planFileSource(store, f, draftProject(pc), bytes, opts)).report;
+}
+
+// ── Orphans: stored translations a re-import could not place on any line ───
+export async function listOrphans(store, pid, { fid } = {}) {
+  const rows = fid ? (await store.where('orphans', 'fid', fid)).filter(o => o.pid === pid) : await store.where('orphans', 'pid', pid);
+  return rows.sort((a, b) => (a.ts - b.ts) || (a.gid - b.gid));
+}
+
+// Puts an orphan's translation on entry `entryId` as a draft and drops the orphan, with the counters, in one batch.
+export async function reattachOrphan(store, orphanId, entryId) {
+  const o = await store.get('orphans', orphanId); if (!o) throw new Error('Orphan tidak ada');
+  const e = await store.get('entries', entryId); if (!e) throw new Error('Entry tidak ada');
+  if (e.pid !== o.pid) throw new Error('Orphan dan entry beda proyek');
+  const oldStatus = e.status;
+  e.tgt = o.tgt;
+  e.tgtName = o.tgtName || '';
+  delete e.srcWas;
+  if (checkTags(e.src, e.tgt)) { e.status = 'draft'; delete e.note; } else { e.status = 'flag'; e.note = 'tag <T#> tidak cocok'; }
+  const [f, pc] = await Promise.all([store.get('files', e.fid), ensureMigrated(store, e.pid)]);
+  const p = draftProject(pc);
+  const ops = [{ op: 'put', table: 'entries', rec: e }, { op: 'delete', table: 'orphans', id: o.id }];
+  const fileStats = f && f.stats ? f.stats : null;
+  if (fileStats) { applyStatDelta(fileStats, oldStatus, e.status); ops.push({ op: 'put', table: 'files', rec: f }); }
+  if (p && p.stats) {
+    applyStatDelta(p.stats, oldStatus, e.status);
+    await commitWithProject(store, p, ops);
+  } else {
+    await store.batch(ops);
+  }
+  if (fileStats) {
+    const cf = getCache(store, e.pid).files;
+    if (cf) { const item = cf.find(x => x.id === f.id); if (item) item.stats = { ...fileStats }; }
+  }
+  return e;
+}
+
+// Deletes orphans of a project, narrowed by file and/or ids (an empty `ids` list deletes nothing). Returns the count.
+export async function discardOrphans(store, pid, { fid, ids } = {}) {
+  let rows = await listOrphans(store, pid, { fid });
+  if (ids) { const set = new Set(ids); rows = rows.filter(o => set.has(o.id)); }
+  if (!rows.length) return 0;
+  await store.batch(rows.map(o => ({ op: 'delete', table: 'orphans', id: o.id })));
+  return rows.length;
+}
+
+const REIMPORT_KEYS = ['kept', 'moved', 'normalized', 'flagged', 'orphaned', 'added', 'removed'];
+const emptyReimport = () => Object.fromEntries(REIMPORT_KEYS.map(k => [k, 0]));
+const addReimport = (agg, report) => { if (report) for (const k of REIMPORT_KEYS) agg[k] += report[k] || 0; };
+
+// One line for logs/toasts after a re-import, e.g. "12 baris dipertahankan, 3 dipindah, 1 perlu dicek, 2 yatim".
+export function formatReimportSummary(agg) {
+  const a = agg || emptyReimport();
+  return `${(a.kept || 0) + (a.normalized || 0)} baris dipertahankan, ${a.moved || 0} dipindah, ${a.flagged || 0} perlu dicek, ${a.orphaned || 0} yatim`;
+}
+
+// Takes a safety snapshot before a destructive bulk operation when opts.snapshots (a manager from
+// core/snapshot.js) is given. A skipped or failed snapshot only warns, unless opts.requireSnapshot is set:
+// then nothing is written and the operation throws. Returns null when no manager was passed.
+async function preSnapshot(store, pid, label, opts) {
+  const mgr = opts && opts.snapshots;
+  if (!mgr) return null;
+  if (opts.onSnapshot) opts.onSnapshot({ phase: 'start' });
+  let res;
+  try {
+    const r = await mgr.snapshotProject(store, pid, label);
+    res = r && r.skipped ? { ok: false, skipped: true, reason: r.reason } : { ok: true, name: r && r.name };
+  } catch (e) {
+    res = { ok: false, error: String((e && e.message) || e) };
+  } finally {
+    if (opts.onSnapshot) opts.onSnapshot({ phase: 'end', ...res });
+  }
+  if (!res.ok && opts.requireSnapshot) {
+    throw new Error(`Snapshot pengaman gagal (${res.reason || res.error}); operasi dibatalkan`);
+  }
+  return res;
 }
 
 export async function removeAllFiles(store, pid, opts = {}) {
+  const snapshot = await preSnapshot(store, pid, 'hapus-semua', opts);
   const p = await ensureMigrated(store, pid);
   const delOpts = opts && opts.onProgress ? { onProgress: opts.onProgress } : undefined;
   await store.deleteWhere('entries', 'pid', pid, delOpts);
@@ -446,15 +623,16 @@ export async function removeAllFiles(store, pid, opts = {}) {
     }
   }
   await store.deleteWhere('files', 'pid', pid);
+  for (const tb of PID_SIDE_TABLES) await store.deleteWhere(tb, 'pid', pid);
   const c = getCache(store, pid);
   c.files = [];
   if (p) {
     p.stats = emptyStats();
     p.nextGid = 1;
     p.nextOrder = 1;
-    delete p.lastUndo;
     await touch(store, p);
   }
+  return { snapshot };
 }
 
 export async function removeFile(store, fid, opts = {}) {
@@ -465,6 +643,7 @@ export async function removeFile(store, fid, opts = {}) {
   await store.deleteWhere('entries', 'fid', fid, delOpts);
   try { await store.delete('blobs', fid); } catch (e) { /* ignore */ }
   await store.delete('files', fid);
+  await store.deleteWhere('orphans', 'fid', fid);
   const c = getCache(store, f.pid);
   if (c.files) c.files = c.files.filter(x => x.id !== fid);
   if (p) {
@@ -599,16 +778,30 @@ export async function setTranslation(store, id, { tgt, tgtName, status, autoFix 
   if (status) e.status = status;
   else if (tgt !== undefined) e.status = e.tgt.trim() ? (e.status === 'done' ? 'done' : 'draft') : 'todo';
   if (e.tgt && !checkTags(e.src, e.tgt)) { e.status = 'flag'; e.note = 'tag <T#> tidak cocok'; } else if (e.status === 'flag' && checkTags(e.src, e.tgt)) { e.status = 'draft'; delete e.note; }
-  await store.put('entries', e);
-  if (e.status !== oldStatus) {
-    const [f, p] = await Promise.all([store.get('files', e.fid), ensureMigrated(store, e.pid)]);
-    if (f && f.stats) {
-      applyStatDelta(f.stats, oldStatus, e.status);
-      await store.put('files', f);
-      const cf = getCache(store, e.pid).files;
-      if (cf) { const item = cf.find(x => x.id === f.id); if (item) item.stats = { ...f.stats }; }
-    }
-    if (p && p.stats) { applyStatDelta(p.stats, oldStatus, e.status); await touch(store, p); }
+  // srcWas (and its re-import note) mark a translation carried over a changed source; marking it done means it was
+  // reviewed. Only that exact note goes: anything else in `note` was written by a person.
+  if (e.status === 'done') {
+    delete e.srcWas;
+    if (e.note === NOTE_SIMILAR) delete e.note;
+  }
+  if (e.status === oldStatus) {
+    await store.put('entries', e);
+    return e;
+  }
+  const [f, pc] = await Promise.all([store.get('files', e.fid), ensureMigrated(store, e.pid)]);
+  const p = draftProject(pc);
+  const ops = [{ op: 'put', table: 'entries', rec: e }];
+  const fileStats = f && f.stats ? f.stats : null;
+  if (fileStats) { applyStatDelta(fileStats, oldStatus, e.status); ops.push({ op: 'put', table: 'files', rec: f }); }
+  if (p && p.stats) {
+    applyStatDelta(p.stats, oldStatus, e.status);
+    await commitWithProject(store, p, ops);
+  } else {
+    await store.batch(ops);
+  }
+  if (fileStats) {
+    const cf = getCache(store, e.pid).files;
+    if (cf) { const item = cf.find(x => x.id === f.id); if (item) item.stats = { ...fileStats }; }
   }
   return e;
 }
@@ -704,7 +897,7 @@ export async function exportQcBatch(store, pid, { fid, folder, fids, from = 1, c
 
 // Apply a translated batch (any supported format). Matches by global id. Returns counts + problem lists.
 export async function applyBatch(store, pid, text, { autofix = true } = {}) {
-  const p = await ensureMigrated(store, pid);
+  const pc = await ensureMigrated(store, pid), p = draftProject(pc);
   const pr = parseBatchUnified(stripPromptHeader(text), true);
   const all = new Map((await store.where('entries', 'pid', pid)).map(e => [e.gid, e]));
   const res = { applied: 0, flagged: 0, fixed: 0, unknown: [], unreadable: pr.unreadable || [] }, upd = [], snap = new Map();
@@ -713,7 +906,7 @@ export async function applyBatch(store, pid, text, { autofix = true } = {}) {
     const e = all.get(parseInt(x.idx, 10));
     if (!e) { res.unknown.push(x.idx); continue; }
     const prevSt = e.status;
-    if (!snap.has(e.id)) snap.set(e.id, { id: e.id, tgt: e.tgt, tgtName: e.tgtName, status: e.status, note: e.note });
+    if (!snap.has(e.id)) snap.set(e.id, undoItem(e));
     e.tgt = fixTagSpacing(x.text || '');
     if (autofix && e.tgt.trim()) { const f = fixTags(e.src, e.tgt); if (f !== e.tgt.trim()) res.fixed++; e.tgt = f; }
     e.tgtName = isNarrationSpeaker(x.name) || isChoiceSpeaker(x.name) || x.name === 'Dialog' || x.name === e.name ? '' : x.name;
@@ -727,24 +920,39 @@ export async function applyBatch(store, pid, text, { autofix = true } = {}) {
     }
     res.applied++; upd.push(e);
   }
-  await putEntriesChunked(store, upd);
-  if (fDeltas.size) {
-    const fUpd = [];
-    for (const [fid, changes] of fDeltas) {
-      const f = await store.get('files', fid);
-      if (f && f.stats) {
-        for (const [o, n] of changes) applyStatDelta(f.stats, o, n);
-        fUpd.push(f);
-      }
-    }
-    if (fUpd.length) {
-      await store.putMany('files', fUpd);
-      getCache(store, pid).files = null;
+  if (!upd.length) {
+    if (pc) await touch(store, pc);
+    res.canUndo = false;
+    return res;
+  }
+  // A line repeated in the batch is one entry; write it once (its last state) and keep its first snapshot.
+  const uniq = [...new Map(upd.map(e => [e.id, e])).values()];
+  const items = [...snap.values()];
+  const ops = [{ op: 'putMany', table: 'entries', recs: uniq }, ...await fileStatOps(store, fDeltas)];
+  ops.push(...await historyOps(store, pid, { kind: 'batch', label: `Apply batch (${items.length} baris)`, items }));
+  await commitEntryOps(store, p, pid, ops);
+  res.canUndo = true;
+  return res;
+}
+
+// Applies per-file status changes ([old, new] pairs) to fresh file records and returns the put op, if any.
+async function fileStatOps(store, fDeltas) {
+  const fUpd = [];
+  for (const [fid, changes] of fDeltas) {
+    const f = await store.get('files', fid);
+    if (f && f.stats) {
+      for (const [o, n] of changes) applyStatDelta(f.stats, o, n);
+      fUpd.push(f);
     }
   }
-  if (p) { if (upd.length) p.lastUndo = { ts: Date.now(), items: [...snap.values()] }; await touch(store, p); }
-  res.canUndo = !!upd.length;
-  return res;
+  return fUpd.length ? [{ op: 'putMany', table: 'files', recs: fUpd }] : [];
+}
+
+// Commits entry/file/history ops with the project record (if any) in one batch, then drops the stale files cache.
+async function commitEntryOps(store, p, pid, ops) {
+  if (p) await commitWithProject(store, p, ops);
+  else await store.batch(ops);
+  if (ops.some(o => o.table === 'files')) getCache(store, pid).files = null;
 }
 
 // Output-time quote conversion:
@@ -898,6 +1106,7 @@ export async function importFolderBatch(store, pid, rawItems, opts = {}) {
     errorCount: 0,
     totalEntries: 0,
     aborted: false,
+    reimport: emptyReimport(),
     results: []
   };
 
@@ -961,7 +1170,8 @@ export async function importFolderBatch(store, pid, rawItems, opts = {}) {
         else summary.okCount++;
         summary.updatedFiles++;
         summary.totalEntries += r.count;
-        summary.results.push({ id: r.file.id, path: item.path, name: item.name, kind: r.file.kind, status: st === 'ok' && r.count === 0 ? 'warn' : st, entryCount: r.count, kept: r.kept, log: r.log });
+        addReimport(summary.reimport, r.report);
+        summary.results.push({ id: r.file.id, path: item.path, name: item.name, kind: r.file.kind, status: st === 'ok' && r.count === 0 ? 'warn' : st, entryCount: r.count, kept: r.kept, report: r.report, log: r.log });
       } else {
         const r = await addFile(store, pid, item.name, bytes, { path: item.path, txtHint, vntpFilter, scnLang, astLang, log });
         existingByPath.set(item.path, r.file);
@@ -1051,14 +1261,15 @@ export async function qcRun(store, pid, { fid, folder, fids, maxLen = 0, onProgr
 
 // Auto-repair tags/<BR> for the given entry ids (or every translated entry with a tag/br issue).
 export async function qcFixTags(store, pid, ids) {
-  const p = await ensureMigrated(store, pid);
+  const p = draftProject(await ensureMigrated(store, pid));
   const idSet = ids ? new Set(ids) : null;
-  const es = (await listEntries(store, pid)).filter(e => e.tgt && e.tgt.trim() && (!idSet || idSet.has(e.id))), upd = [];
+  const es = (await listEntries(store, pid)).filter(e => e.tgt && e.tgt.trim() && (!idSet || idSet.has(e.id))), upd = [], items = [];
   const fDeltas = new Map();
   for (const e of es) {
     const f = fixTags(e.src, e.tgt);
     if (f !== e.tgt) {
       const prevSt = e.status;
+      items.push(undoItem(e));
       e.tgt = f;
       if (e.status === 'flag' && checkTags(e.src, e.tgt)) { e.status = 'draft'; delete e.note; }
       if (prevSt !== e.status) {
@@ -1069,22 +1280,10 @@ export async function qcFixTags(store, pid, ids) {
       upd.push(e);
     }
   }
-  await putEntriesChunked(store, upd);
-  if (fDeltas.size) {
-    const fUpd = [];
-    for (const [fid, changes] of fDeltas) {
-      const f = await store.get('files', fid);
-      if (f && f.stats) {
-        for (const [o, n] of changes) applyStatDelta(f.stats, o, n);
-        fUpd.push(f);
-      }
-    }
-    if (fUpd.length) {
-      await store.putMany('files', fUpd);
-      getCache(store, pid).files = null;
-    }
-  }
-  if (p && upd.length) await touch(store, p);
+  if (!upd.length) return 0;
+  const ops = [{ op: 'putMany', table: 'entries', recs: upd }, ...await fileStatOps(store, fDeltas)];
+  ops.push(...await historyOps(store, pid, { kind: 'fixtags', label: `Fix tags (${upd.length} baris)`, items }));
+  await commitEntryOps(store, p, pid, ops);
   return upd.length;
 }
 
@@ -1155,11 +1354,25 @@ export async function reapplyGlossary(store, pid) {
 }
 
 // ── Undo / export ───────────────────────────────────────
+// Newest first, without the per-entry `items` (they can be large); `count` is how many lines the step touched.
+export async function listHistory(store, pid) {
+  await ensureMigrated(store, pid);
+  return (await store.where('history', 'pid', pid)).sort(byNewest).map(({ items, ...h }) => ({ ...h, count: (items || []).length }));
+}
+
+export async function canUndo(store, pid) {
+  await ensureMigrated(store, pid);
+  const h = await newestHistory(store, pid);
+  return h ? { id: h.id, label: h.label, count: (h.items || []).length } : null;
+}
+
+// Undoes the newest history item only (a stack). Entries removed since are skipped. Returns the restored line count.
 export async function undoApply(store, pid) {
-  const p = await ensureMigrated(store, pid); if (!p || !p.lastUndo) return 0;
+  const p = draftProject(await ensureMigrated(store, pid)); if (!p) return 0;
+  const h = await newestHistory(store, pid); if (!h) return 0;
   const cur = new Map((await store.where('entries', 'pid', pid)).map(e => [e.id, e])), upd = [];
   const fDeltas = new Map();
-  for (const o of p.lastUndo.items) {
+  for (const o of h.items || []) {
     const e = cur.get(o.id); if (!e) continue;
     const prevSt = e.status;
     e.tgt = o.tgt; e.tgtName = o.tgtName; e.status = o.status;
@@ -1171,22 +1384,10 @@ export async function undoApply(store, pid) {
     }
     upd.push(e);
   }
-  await putEntriesChunked(store, upd);
-  if (fDeltas.size) {
-    const fUpd = [];
-    for (const [fid, changes] of fDeltas) {
-      const f = await store.get('files', fid);
-      if (f && f.stats) {
-        for (const [o, n] of changes) applyStatDelta(f.stats, o, n);
-        fUpd.push(f);
-      }
-    }
-    if (fUpd.length) {
-      await store.putMany('files', fUpd);
-      getCache(store, pid).files = null;
-    }
-  }
-  const n = upd.length; delete p.lastUndo; await touch(store, p); return n;
+  const ops = [...(upd.length ? [{ op: 'putMany', table: 'entries', recs: upd }] : []), ...await fileStatOps(store, fDeltas)];
+  ops.push({ op: 'delete', table: 'history', id: h.id });
+  await commitEntryOps(store, p, pid, ops);
+  return upd.length;
 }
 
 // Full translation export in batch format with the translated text (handy for sharing / re-importing via Batch → Terapkan).
@@ -1277,7 +1478,7 @@ export async function replaceInTranslations(store, pid, {
   if (!re) return { replacedEntries: 0, occurrences: 0, canUndo: false };
   // listEntries reads fids: [] as "no filter"; an empty scope must not rewrite the whole project.
   if (Array.isArray(fids) && fids.length === 0) return { replacedEntries: 0, occurrences: 0, canUndo: false };
-  const p = await ensureMigrated(store, pid);
+  const p = draftProject(await ensureMigrated(store, pid));
   const es = await listEntries(store, pid, { fid, folder, fids });
   const exSet = excludeIds ? new Set(excludeIds) : null;
   const upd = [], snap = [];
@@ -1292,7 +1493,7 @@ export async function replaceInTranslations(store, pid, {
       if (!curSpk) continue;
       const r = replaceSafeSegments(curSpk, re, replaceText, { preserveCase });
       if (!r.count || r.out === curSpk) continue;
-      snap.push({ id: e.id, tgt: e.tgt, tgtName: e.tgtName, status: e.status, note: e.note });
+      snap.push(undoItem(e));
       occurrences += r.count;
       e.tgtName = r.out;
       upd.push(e);
@@ -1300,18 +1501,16 @@ export async function replaceInTranslations(store, pid, {
       if (!e.tgt || !e.tgt.trim()) continue;
       const r = replaceSafeSegments(e.tgt, re, replaceText, { preserveCase });
       if (!r.count || r.out === e.tgt) continue;
-      snap.push({ id: e.id, tgt: e.tgt, tgtName: e.tgtName, status: e.status, note: e.note });
+      snap.push(undoItem(e));
       occurrences += r.count;
       e.tgt = r.out;
       upd.push(e);
     }
   }
   if (upd.length) {
-    await putEntriesChunked(store, upd);
-    if (p) {
-      p.lastUndo = { ts: Date.now(), items: snap };
-      await touch(store, p);
-    }
+    const label = `Ganti '${clip(findText)}' → '${clip(replaceText)}' (${upd.length} baris)`;
+    const ops = [{ op: 'putMany', table: 'entries', recs: upd }, ...await historyOps(store, pid, { kind: 'replace', label, items: snap })];
+    await commitEntryOps(store, p, pid, ops);
   }
   return { replacedEntries: upd.length, occurrences, canUndo: upd.length > 0 };
 }
@@ -1319,31 +1518,42 @@ export async function replaceInTranslations(store, pid, {
 // Globally set speaker translation across project glossary and all matching entries
 export async function renameSpeakerGlobally(store, pid, rawName, translatedName) {
   if (!rawName) return 0;
-  const p = await ensureMigrated(store, pid);
+  const p = draftProject(await ensureMigrated(store, pid));
   const cleanTgt = (translatedName || "").trim();
   p.glossary = p.glossary || {};
   if (cleanTgt) p.glossary[rawName] = cleanTgt;
   else delete p.glossary[rawName];
-  await touch(store, p);
   const all = await store.where("entries", "pid", pid);
-  const upd = [];
+  const upd = [], items = [];
   for (const e of all) {
     if (e.name === rawName || (cleanTgt && e.name === cleanTgt)) {
       if (e.tgtName !== cleanTgt) {
+        items.push(undoItem(e));
         e.tgtName = cleanTgt;
         upd.push(e);
       }
     }
   }
-  if (upd.length) await putEntriesChunked(store, upd);
+  // Glossary and speaker names land together; reapplyGlossary then reads the committed glossary.
+  // The undo step restores the entries' speaker names only; the glossary keeps the new name.
+  const ops = [];
+  if (upd.length) {
+    const label = `Nama pembicara '${clip(rawName)}' → '${clip(cleanTgt)}' (${upd.length} baris)`;
+    ops.push({ op: 'putMany', table: 'entries', recs: upd }, ...await historyOps(store, pid, { kind: 'speaker', label, items }));
+  }
+  await commitWithProject(store, p, ops);
   await reapplyGlossary(store, pid);
   return upd.length;
 }
 
 // Re-parse all stored files in IndexedDB using the updated parser while keeping all existing translations
-export async function reparseStoredFiles(store, pid, { onProgress, scnLang, astLang } = {}) {
+// opts.snapshots / requireSnapshot / onSnapshot: see preSnapshot; the snapshot is taken before any read-modify-write.
+export async function reparseStoredFiles(store, pid, opts = {}) {
+  const { onProgress, scnLang, astLang } = opts;
+  const snapshot = await preSnapshot(store, pid, 'reparse', opts);
   const files = await listFiles(store, pid);
   let updatedFiles = 0, addedLines = 0, keptLines = 0;
+  const reimport = emptyReimport();
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     if (onProgress) onProgress({ index: i + 1, total: files.length, name: f.path || f.name });
@@ -1358,7 +1568,8 @@ export async function reparseStoredFiles(store, pid, { onProgress, scnLang, astL
     updatedFiles++;
     addedLines += Math.max(0, r.count - oldCount);
     keptLines += r.kept || 0;
+    addReimport(reimport, r.report);
   }
   await recount(store, pid);
-  return { updatedFiles, addedLines, keptLines };
+  return { updatedFiles, addedLines, keptLines, reimport, snapshot };
 }

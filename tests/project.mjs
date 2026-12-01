@@ -1,6 +1,7 @@
 // End-to-end: import -> batch export -> "AI" translation -> apply -> repack -> re-import, for every engine, on the memory store.
+import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
-import { createMemoryStore, uid } from '../core/db.js';
+import { createMemoryStore, createIdbStore, uid } from '../core/db.js';
 import * as P from '../core/project.js';
 import { importScript } from '../core/engines/index.js';
 import * as B from '../core/backup.js';
@@ -135,12 +136,13 @@ await t('undo apply restores previous translations/status exactly', async () => 
   assert.equal(await P.undoApply(st, p.id), 0);
 });
 
-await t('backup → restore (gzip + plain) gives identical project; original untouched', async () => {
+await t('backup → restore (zip + legacy gzip + plain) gives identical project; original untouched', async () => {
   const st = createMemoryStore(), p = await P.createProject(st, 'Asli'); p.glossary = { 太郎: 'Taro' }; p.settings.quoteMode = 'curly'; await st.put('projects', p);
   const a = await P.addFile(st, p.id, 'a.ks', enc(KS), { path: 'scn/ch1/a.ks' }), s2 = await P.addFile(st, p.id, 'x.scn', SCN, { path: 'scn/ch2/x.scn' });
   for (const e of (await P.listEntries(st, p.id)).slice(0, 4)) await P.setTranslation(st, e.id, { tgt: 'TL ' + e.gid, status: 'done' });
-  for (const gz of [true, false]) {
-    const bytes = await B.exportProject(st, p.id, { gzip: gz }); if (gz) assert.equal(bytes[0], 0x1F);
+  for (const mode of ['zip', 'gzip', 'plain']) {
+    const bytes = mode === 'zip' ? await B.exportProject(st, p.id) : await B.exportProjectLegacy(st, p.id, { gzip: mode === 'gzip' });
+    if (mode === 'gzip') assert.equal(bytes[0], 0x1F);
     const st2 = createMemoryStore(), np = await B.importProject(st2, bytes);
     const p2 = await st2.get('projects', np); assert.deepEqual(p2.glossary, { 太郎: 'Taro' }); assert.equal(p2.settings.quoteMode, 'curly');
     const e1 = await P.listEntries(st, p.id), e2 = await P.listEntries(st2, np);
@@ -388,6 +390,424 @@ await t('replaceInTranslations scope: fid only touches that file; empty fids tou
   const r2 = await P.replaceInTranslations(st, p.id, { findText: 'kata', replaceText: 'X', fids: [] });
   assert.deepEqual(r2, { replacedEntries: 0, occurrences: 0, canUndo: false });
   assert.deepEqual((await P.listEntries(st, p.id, { fid: b.file.id })).map(e => e.tgt), ['kata kata', 'kata kata']);
+});
+
+await t('removeFile / removeAllFiles / deleteProject clear history, batches and orphans rows', async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'x'), other = await P.createProject(st, 'y');
+  const a = await P.addFile(st, p.id, 'a.ks', enc(KS)), b = await P.addFile(st, p.id, 'b.txt', enc(TXT));
+  const side = pid => [
+    ['history', { id: 'h-' + pid, pid, items: [] }],
+    ['batches', { id: 'b-' + pid, pid }]
+  ];
+  for (const [tb, rec] of [...side(p.id), ...side(other.id)]) await st.put(tb, rec);
+  await st.putMany('orphans', [
+    { id: 'oa', pid: p.id, fid: a.file.id, tgt: 'x' }, { id: 'ob', pid: p.id, fid: b.file.id, tgt: 'y' },
+    { id: 'oo', pid: other.id, fid: 'f-other', tgt: 'z' }
+  ]);
+  const ids = async tb => (await st.all(tb)).map(r => r.id).sort();
+  await P.removeFile(st, a.file.id);
+  assert.deepEqual(await ids('orphans'), ['ob', 'oo'], 'removeFile drops orphans of that file only');
+  assert.equal((await ids('history')).length, 2);
+  await P.removeAllFiles(st, p.id);
+  for (const tb of ['history', 'batches']) assert.deepEqual(await ids(tb), [tb[0] + '-' + other.id], tb);
+  assert.deepEqual(await ids('orphans'), ['oo']);
+  await P.deleteProject(st, other.id);
+  for (const tb of ['history', 'batches', 'orphans']) assert.deepEqual(await ids(tb), [], tb);
+});
+
+// — F1-C: entries and their counters are written in one atomic store.batch —
+const ALL_TABLES = ['projects', 'files', 'blobs', 'entries', 'handles', 'history', 'batches', 'orphans'];
+const snapAll = async st => {
+  const out = {};
+  for (const tb of ALL_TABLES) out[tb] = (await st.all(tb)).sort((a, b) => (a.id < b.id ? -1 : 1)).map(r => (r.bytes ? { ...r, bytes: [...r.bytes] } : r));
+  return JSON.stringify(out);
+};
+const countersMatch = async (st, pid, label) => {
+  const cached = await P.stats(st, pid);
+  const fileSum = { total: 0, todo: 0, draft: 0, done: 0, flag: 0 };
+  for (const f of await P.listFiles(st, pid)) for (const k of Object.keys(fileSum)) fileSum[k] += f.stats[k] || 0;
+  const recounted = await P.recount(st, pid);
+  assert.deepEqual(cached, recounted, 'project stats vs recount after ' + label);
+  assert.deepEqual(fileSum, recounted, 'sum of file.stats vs recount after ' + label);
+};
+let atomicDbSeq = 0;
+for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', () => createIdbStore('vien-project-atomic-' + (++atomicDbSeq))]]) {
+  await t(`${label}: addFile/setTranslation/qcFixTags/renameSpeakerGlobally change nothing when the batch fails`, async () => {
+    const st = mk(), p = await P.createProject(st, 'Atomic');
+    await P.addFile(st, p.id, 'a.ks', enc('ふふ[heart]ですね[p]\r\n\r\n「やあ」[p]\r\n'));
+    await P.addFile(st, p.id, 'b.txt', enc(TXT));
+    const es = await P.listEntries(st, p.id);
+    await P.setTranslation(st, es[0].id, { tgt: 'tanpa tag' }); // flag: qcFixTags has a status change to make
+    assert.equal((await st.get('entries', es[0].id)).status, 'flag');
+
+    // A store whose batch always throws; its own meta cache is primed so a leaked in-memory change would show.
+    const bad = { ...st, batch: async () => { throw new Error('injected batch failure'); } };
+    const statsBefore = await P.stats(bad, p.id);
+    const filesBefore = JSON.stringify(await P.listFiles(bad, p.id));
+    const before = await snapAll(st);
+    const unchanged = async what => {
+      assert.equal(await snapAll(st), before, 'tables unchanged after failed ' + what);
+      assert.deepEqual(await P.stats(bad, p.id), statsBefore, 'cached project stats unchanged after failed ' + what);
+      assert.equal(JSON.stringify(await P.listFiles(bad, p.id)), filesBefore, 'cached files unchanged after failed ' + what);
+    };
+    await assert.rejects(() => P.addFile(bad, p.id, 'c.txt', enc(TXT)), /injected batch failure/);
+    await unchanged('addFile');
+    await assert.rejects(() => P.setTranslation(bad, es[3].id, { tgt: 'Halo', status: 'done' }), /injected batch failure/);
+    await unchanged('setTranslation');
+    await assert.rejects(() => P.qcFixTags(bad, p.id, [es[0].id]), /injected batch failure/);
+    await unchanged('qcFixTags');
+    await assert.rejects(() => P.renameSpeakerGlobally(bad, p.id, '花子', 'Hanako'), /injected batch failure/);
+    await unchanged('renameSpeakerGlobally');
+
+    // The same operations on the real store succeed and keep counters consistent.
+    await P.addFile(st, p.id, 'c.txt', enc(TXT));
+    await countersMatch(st, p.id, 'addFile');
+    await P.setTranslation(st, es[3].id, { tgt: 'Halo', status: 'done' });
+    await countersMatch(st, p.id, 'setTranslation');
+    assert.equal(await P.qcFixTags(st, p.id, [es[0].id]), 1);
+    assert.equal((await st.get('entries', es[0].id)).status, 'draft');
+    await countersMatch(st, p.id, 'qcFixTags');
+    assert.ok(await P.renameSpeakerGlobally(st, p.id, '花子', 'Hanako') > 0);
+    assert.equal((await st.get('projects', p.id)).glossary['花子'], 'Hanako');
+    assert.ok((await P.listEntries(st, p.id)).filter(e => e.name === '花子').every(e => e.tgtName === 'Hanako'));
+    await countersMatch(st, p.id, 'renameSpeakerGlobally');
+  });
+}
+
+// — F1-D: re-import keeps the Artemis language-switch and initialTranslations branches as they were —
+const AST3 = 'ast={\r\ntext={\r\n[1]={name={name="宗冬"},ja={{"「しかたない」"}}},\r\n[2]={ja={{"地の文です"}}},\r\n[3]={name={name="花子"},ja={{"「やあ」"}}},\r\n},\r\n}\r\n';
+// The same scene with an `en` translation on its first line, as written by repack in Multi-Lang en mode.
+const astWithEn = async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'en-src');
+  const { file } = await P.addFile(st, p.id, 'c.ast', enc(AST3), { astLang: 'en' });
+  const [e0] = await P.listEntries(st, p.id);
+  await P.setTranslation(st, e0.id, { tgt: '「No choice.」', tgtName: 'Munefuyu', status: 'done' });
+  return (await P.repackFile(st, file.id)).bytes;
+};
+const rowsOf = async (st, pid) => (await P.listEntries(st, pid)).map(e => [e.idx, e.gid, e.tgt, e.tgtName, e.status]);
+
+await t('re-import: AST language switch takes translations from the file, then keeps them on the next re-import', async () => {
+  const enBytes = await astWithEn();
+  const st = createMemoryStore(), p = await P.createProject(st, 'ast-lang');
+  const { file } = await P.addFile(st, p.id, 'c.ast', enc(AST3), { astLang: 'ja' });
+  const es = await P.listEntries(st, p.id);
+  await P.setTranslation(st, es[1].id, { tgt: 'TL narasi' });
+  await P.setTranslation(st, es[2].id, { tgt: 'TL hanako', status: 'done' });
+  const r = await P.updateFileSource(st, file.id, enBytes, { astLang: 'en' });
+  assert.equal(r.kept, 1);
+  assert.deepEqual(await rowsOf(st, p.id), [['0', 1, '「No choice.」', 'Munefuyu', 'done'], ['1', 2, '', '', 'todo'], ['2', 3, '', '', 'todo']]);
+  assert.deepEqual((await P.listEntries(st, p.id)).map(e => e.id), es.map(e => e.id), 'entry ids survive the switch');
+  await P.setTranslation(st, es[1].id, { tgt: 'Narasi baru' });
+  const r2 = await P.updateFileSource(st, file.id, enBytes, { astLang: 'en' });
+  assert.equal(r2.kept, 2);
+  assert.deepEqual(await rowsOf(st, p.id), [['0', 1, '「No choice.」', 'Munefuyu', 'done'], ['1', 2, 'Narasi baru', '', 'draft'], ['2', 3, '', '', 'todo']]);
+  await countersMatch(st, p.id, 'ast language switch');
+});
+
+await t('re-import: initialTranslations fill lines whose stored entry has no translation', async () => {
+  const enBytes = await astWithEn();
+  const st = createMemoryStore(), p = await P.createProject(st, 'ast-init');
+  const { file } = await P.addFile(st, p.id, 'c.ast', enc(AST3), { astLang: 'en' });
+  const r = await P.updateFileSource(st, file.id, enBytes, { astLang: 'en' });
+  assert.equal(r.kept, 1);
+  assert.deepEqual(await rowsOf(st, p.id), [['0', 1, '「No choice.」', 'Munefuyu', 'done'], ['1', 2, '', '', 'todo'], ['2', 3, '', '', 'todo']]);
+  await countersMatch(st, p.id, 'initialTranslations');
+});
+
+// — F1-D: tiered re-import, orphans, one atomic batch —
+const RE_LINES = [['太郎', '「おはよう」'], ['花子', '「こんにちは」'], ['太郎', '「今日はいい天気ですね」'], ['花子', '「そうですね、散歩しましょう」']];
+const txtOf = rows => rows.map(([n, s]) => `【${n}】\n${s}\n`).join('');
+const RE_TL = ['Pagi', 'Halo', 'Cuaca bagus ya', 'Iya, ayo jalan'];
+// Imports RE_LINES and translates each line: done, draft, flag (with a note), draft.
+const seedReimport = async st => {
+  const p = await P.createProject(st, 'reimport');
+  const { file } = await P.addFile(st, p.id, 'r.txt', enc(txtOf(RE_LINES)));
+  const es = await P.listEntries(st, p.id);
+  await P.setTranslation(st, es[0].id, { tgt: RE_TL[0], status: 'done' });
+  await P.setTranslation(st, es[1].id, { tgt: RE_TL[1] });
+  await P.setTranslation(st, es[2].id, { tgt: RE_TL[2] });
+  await P.setTranslation(st, es[3].id, { tgt: RE_TL[3] });
+  // A reviewer's manual flag (setTranslation clears flags whose tags are fine), then resync the counters.
+  await st.put('entries', { ...(await st.get('entries', es[2].id)), status: 'flag', note: 'cek nama' });
+  await P.recount(st, p.id);
+  return { p, file, es };
+};
+const bySrc = async (st, pid) => Object.fromEntries((await P.listEntries(st, pid)).map(e => [e.src, e]));
+
+let reSeq = 0;
+for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', () => createIdbStore('vien-reimport-' + (++reSeq))]]) {
+  await t(`${label}: re-import with a line inserted at the top keeps every translation on its own line`, async () => {
+    const st = mk(), { p, file, es } = await seedReimport(st);
+    const r = await P.updateFileSource(st, file.id, enc(txtOf([['次郎', '「新しい行」'], ...RE_LINES])));
+    const m = await bySrc(st, p.id);
+    RE_LINES.forEach(([, s], i) => assert.equal(m[s].tgt, RE_TL[i], s));
+    assert.equal(m['「新しい行」'].tgt, '');
+    assert.equal(m['「新しい行」'].status, 'todo');
+    assert.deepEqual(RE_LINES.map(([, s]) => m[s].id), es.map(e => e.id), 'ids travel with their lines');
+    assert.equal(m['「おはよう」'].status, 'done');
+    assert.equal(m['「今日はいい天気ですね」'].status, 'flag');
+    assert.equal(m['「今日はいい天気ですね」'].note, 'cek nama');
+    assert.equal(r.report.moved, 4);
+    assert.equal(r.report.added, 1);
+    assert.equal(r.report.orphaned, 0);
+    assert.equal((await st.all('orphans')).length, 0);
+    await countersMatch(st, p.id, 'insert at top');
+  });
+
+  await t(`${label}: slightly changed source → flag + srcWas; fully changed source → orphan + todo row`, async () => {
+    const st = mk(), { p, file, es } = await seedReimport(st);
+    const rows = RE_LINES.map(r => [...r]);
+    rows[1][1] = '「こんにちはー」'; // slight edit at the same idx
+    rows[3][1] = '「まったく別の台詞になった」'; // replaced line
+    const r = await P.updateFileSource(st, file.id, enc(txtOf(rows)));
+    const m = await bySrc(st, p.id);
+    const sim = m['「こんにちはー」'];
+    assert.equal(sim.tgt, RE_TL[1]);
+    assert.equal(sim.status, 'flag');
+    assert.equal(sim.note, 'sumber berubah, periksa ulang');
+    assert.equal(sim.srcWas, '「こんにちは」');
+    assert.equal(sim.id, es[1].id);
+    const gone = m['「まったく別の台詞になった」'];
+    assert.equal(gone.tgt, '', 'old translation must not stick to a different line');
+    assert.equal(gone.status, 'todo');
+    const orphans = await st.all('orphans');
+    assert.equal(orphans.length, 1);
+    const [o] = orphans;
+    assert.deepEqual([o.pid, o.fid, o.gid, o.idx, o.src, o.tgt, o.status, o.reason], [p.id, file.id, es[3].gid, es[3].idx, '「そうですね、散歩しましょう」', RE_TL[3], 'draft', 'unmatched']);
+    assert.equal(typeof o.ts, 'number');
+    assert.deepEqual([r.report.kept, r.report.flagged, r.report.orphaned, r.report.added, r.report.removed], [2, 1, 1, 1, 1]);
+    assert.deepEqual(r.report.samples.orphaned, [{ idx: es[3].idx, src: '「そうですね、散歩しましょう」', tgt: RE_TL[3] }]);
+    await countersMatch(st, p.id, 'similar + orphan');
+    // Reviewing the carried translation clears its srcWas and the re-import note, but no other note.
+    await P.setTranslation(st, sim.id, { status: 'done' });
+    const reviewed = await st.get('entries', sim.id);
+    assert.equal(reviewed.srcWas, undefined);
+    assert.equal(reviewed.note, undefined);
+    const manual = m['「今日はいい天気ですね」'];
+    assert.equal(manual.note, 'cek nama');
+    await P.setTranslation(st, manual.id, { status: 'done' });
+    assert.deepEqual([(await st.get('entries', manual.id)).status, (await st.get('entries', manual.id)).note], ['done', 'cek nama']);
+    await countersMatch(st, p.id, 'review similar');
+  });
+
+  await t(`${label}: re-import of the same bytes keeps ids, gids, statuses and notes; nothing orphaned`, async () => {
+    const st = mk(), { p, file } = await seedReimport(st);
+    const before = (await P.listEntries(st, p.id)).map(e => [e.id, e.gid, e.tgt, e.status, e.note]);
+    const r = await P.updateFileSource(st, file.id, enc(txtOf(RE_LINES)));
+    assert.deepEqual((await P.listEntries(st, p.id)).map(e => [e.id, e.gid, e.tgt, e.status, e.note]), before);
+    assert.deepEqual([r.report.total, r.report.kept, r.report.moved, r.report.normalized, r.report.flagged, r.report.orphaned, r.report.added, r.report.removed], [4, 4, 0, 0, 0, 0, 0, 0]);
+    assert.equal((await st.all('orphans')).length, 0);
+    await countersMatch(st, p.id, 'same bytes');
+  });
+
+  await t(`${label}: a failed re-import batch changes no table and no cached counter; preview writes nothing`, async () => {
+    const st = mk(), { p, file } = await seedReimport(st);
+    const rows = [['次郎', '「新しい行」'], ...RE_LINES.slice(0, 3), ['花子', '「別物」']];
+    const bad = { ...st, batch: async () => { throw new Error('injected batch failure'); } };
+    const statsBefore = await P.stats(bad, p.id);
+    const before = await snapAll(st);
+    await assert.rejects(() => P.updateFileSource(bad, file.id, enc(txtOf(rows))), /injected batch failure/);
+    assert.equal(await snapAll(st), before, 'tables unchanged after failed re-import');
+    assert.deepEqual(await P.stats(bad, p.id), statsBefore, 'cached stats unchanged after failed re-import');
+    const preview = await P.previewFileSource(st, file.id, enc(txtOf(rows)));
+    assert.equal(await snapAll(st), before, 'preview wrote nothing');
+    const r = await P.updateFileSource(st, file.id, enc(txtOf(rows)));
+    assert.deepEqual(preview, r.report);
+    assert.equal(r.report.orphaned, 1);
+    await countersMatch(st, p.id, 're-import after failure');
+  });
+
+  await t(`${label}: AST language switch keeps a dropped translation as a lang_changed orphan`, async () => {
+    const enBytes = await astWithEn();
+    const st = mk(), p = await P.createProject(st, 'ast-orphan');
+    const { file } = await P.addFile(st, p.id, 'c.ast', enc(AST3), { astLang: 'ja' });
+    const es = await P.listEntries(st, p.id);
+    await P.setTranslation(st, es[0].id, { tgt: 'diganti file' });
+    await P.setTranslation(st, es[1].id, { tgt: 'TL narasi' });
+    const r = await P.updateFileSource(st, file.id, enBytes, { astLang: 'en' });
+    assert.deepEqual(await rowsOf(st, p.id), [['0', 1, '「No choice.」', 'Munefuyu', 'done'], ['1', 2, '', '', 'todo'], ['2', 3, '', '', 'todo']]);
+    const orphans = await st.all('orphans');
+    assert.deepEqual(orphans.map(o => [o.idx, o.tgt, o.reason]), [['1', 'TL narasi', 'lang_changed']]);
+    assert.equal(r.report.orphaned, 1);
+    await countersMatch(st, p.id, 'ast lang orphan');
+  });
+}
+
+let orphanSeq = 0;
+for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', () => createIdbStore('vien-orphan-' + (++orphanSeq))]]) {
+  await t(`${label}: orphan API lists, reattaches atomically and discards`, async () => {
+    const st = mk(), { p, file } = await seedReimport(st);
+    const other = await P.addFile(st, p.id, 'o.txt', enc(txtOf(RE_LINES)));
+    const oes = await P.listEntries(st, p.id, { fid: other.file.id });
+    await P.setTranslation(st, oes[0].id, { tgt: 'yatim lain' });
+    await P.updateFileSource(st, other.file.id, enc(txtOf([['花子', '「全部変わった」'], ...RE_LINES.slice(1)])));
+    const rows = [...RE_LINES.slice(0, 2), ['太郎', '「別の文その一」'], ['花子', '「別の文その二」']];
+    await P.updateFileSource(st, file.id, enc(txtOf(rows)));
+    assert.equal((await P.listOrphans(st, p.id)).length, 3);
+    const mine = await P.listOrphans(st, p.id, { fid: file.id });
+    assert.deepEqual(mine.map(o => o.tgt), [RE_TL[2], RE_TL[3]], 'sorted by gid within one re-import');
+    await countersMatch(st, p.id, 'before reattach');
+
+    const target = (await bySrc(st, p.id))['「別の文その一」'];
+    assert.equal(target.status, 'todo');
+    // A failed batch leaves entry, orphan and counters untouched.
+    const bad = { ...st, batch: async () => { throw new Error('injected batch failure'); } };
+    const statsBefore = await P.stats(bad, p.id);
+    const before = await snapAll(st);
+    await assert.rejects(() => P.reattachOrphan(bad, mine[0].id, target.id), /injected batch failure/);
+    assert.equal(await snapAll(st), before);
+    assert.deepEqual(await P.stats(bad, p.id), statsBefore);
+
+    const e = await P.reattachOrphan(st, mine[0].id, target.id);
+    assert.deepEqual([e.tgt, e.status], [RE_TL[2], 'draft']);
+    assert.deepEqual([(await st.get('entries', target.id)).tgt, (await st.get('entries', target.id)).status], [RE_TL[2], 'draft']);
+    assert.equal(await st.get('orphans', mine[0].id), undefined);
+    await countersMatch(st, p.id, 'reattachOrphan');
+
+    assert.equal(await P.discardOrphans(st, p.id, { ids: [] }), 0, 'empty id list discards nothing');
+    assert.equal(await P.discardOrphans(st, p.id, { fid: other.file.id }), 1);
+    assert.deepEqual((await P.listOrphans(st, p.id)).map(o => o.id), [mine[1].id]);
+    assert.equal(await P.discardOrphans(st, p.id, { ids: [mine[1].id] }), 1);
+    assert.equal((await st.all('orphans')).length, 0);
+  });
+}
+
+await t('folder import and re-parse report re-import counts', async () => {
+  const st = createMemoryStore(), pr = await P.createProject(st, 'agg');
+  await P.importFolderBatch(st, pr.id, [{ path: 'r.txt', bytes: enc(txtOf(RE_LINES)) }]);
+  const es = await P.listEntries(st, pr.id);
+  await P.setTranslation(st, es[3].id, { tgt: 'akan yatim' });
+  const sum = await P.importFolderBatch(st, pr.id, [{ path: 'r.txt', bytes: enc(txtOf([...RE_LINES.slice(0, 3), ['花子', '「別物」']])) }]);
+  assert.equal(sum.reimport.orphaned, 1);
+  assert.equal(sum.reimport.kept, 3);
+  assert.equal(sum.results[0].report.orphaned, 1);
+  assert.equal(P.formatReimportSummary(sum.reimport), '3 baris dipertahankan, 0 dipindah, 0 perlu dicek, 1 yatim');
+  const rp = await P.reparseStoredFiles(st, pr.id);
+  assert.deepEqual([rp.reimport.kept, rp.reimport.orphaned, rp.reimport.flagged], [4, 0, 0]);
+});
+
+// — F1-E: stacked undo history in its own table —
+const KS_TAG = 'ふふ[heart]ですね[p]\r\n\r\n「やあ」[p]\r\n';
+const undoRows = async (st, pid) => (await P.listEntries(st, pid)).map(e => [e.id, e.tgt, e.tgtName, e.status, e.note ?? null]);
+let histSeq = 0;
+for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', () => createIdbStore('vien-history-' + (++histSeq))]]) {
+  await t(`${label}: undo is a stack — batch, replace, fix tags and speaker rename undo one by one`, async () => {
+    const st = mk(), p = await P.createProject(st, 'Stack');
+    await P.addFile(st, p.id, 'a.ks', enc(KS_TAG));
+    await P.addFile(st, p.id, 'b.txt', enc(TXT));
+    const es = await P.listEntries(st, p.id);
+    await P.setTranslation(st, es[0].id, { tgt: 'tanpa tag' }); // flag, for qcFixTags
+    assert.equal(await P.canUndo(st, p.id), null);
+    const states = [await undoRows(st, p.id)];
+    const b = await P.exportBatch(st, p.id, { count: 99 });
+    assert.ok((await P.applyBatch(st, p.id, b.text.replace(/\] /g, '] ~'))).canUndo);
+    states.push(await undoRows(st, p.id));
+    const rr = await P.replaceInTranslations(st, p.id, { findText: '~', replaceText: '#' });
+    assert.ok(rr.canUndo && rr.replacedEntries > 0);
+    states.push(await undoRows(st, p.id));
+    assert.equal(await P.qcFixTags(st, p.id, [es[0].id]), 1);
+    states.push(await undoRows(st, p.id));
+    assert.ok(await P.renameSpeakerGlobally(st, p.id, '花子', 'Hanako') > 0);
+    states.push(await undoRows(st, p.id));
+    for (let i = 1; i < states.length; i++) assert.notDeepEqual(states[i], states[i - 1], 'step ' + i + ' changed something');
+
+    const hist = await P.listHistory(st, p.id);
+    assert.deepEqual(hist.map(h => h.kind), ['speaker', 'fixtags', 'replace', 'batch']);
+    assert.ok(hist.every(h => !('items' in h) && h.pid === p.id && typeof h.ts === 'number' && h.count > 0));
+    assert.deepEqual(hist.map(h => h.label), [
+      "Nama pembicara '花子' → 'Hanako' (1 baris)",
+      'Fix tags (1 baris)',
+      `Ganti '~' → '#' (${rr.replacedEntries} baris)`,
+      `Apply batch (${b.count} baris)`
+    ]);
+    assert.deepEqual(await P.canUndo(st, p.id), { id: hist[0].id, label: hist[0].label, count: hist[0].count });
+    await countersMatch(st, p.id, 'four undoable operations');
+
+    for (let i = states.length - 2; i >= 0; i--) {
+      assert.ok(await P.undoApply(st, p.id) > 0);
+      assert.deepEqual(await undoRows(st, p.id), states[i], 'state after undo back to step ' + i);
+      await countersMatch(st, p.id, 'undo to step ' + i);
+    }
+    assert.equal(await P.undoApply(st, p.id), 0);
+    assert.equal(await P.canUndo(st, p.id), null);
+    assert.equal((await st.where('history', 'pid', p.id)).length, 0);
+    assert.equal((await st.get('projects', p.id)).lastUndo, undefined);
+  });
+
+  await t(`${label}: history keeps the 20 newest items per project`, async () => {
+    const st = mk(), p = await P.createProject(st, 'Limit'), other = await P.createProject(st, 'Other');
+    await P.addFile(st, p.id, 'b.txt', enc(TXT));
+    await P.addFile(st, other.id, 'b.txt', enc(TXT));
+    for (const pid of [p.id, other.id]) for (const e of await P.listEntries(st, pid)) await P.setTranslation(st, e.id, { tgt: 'a' });
+    await P.replaceInTranslations(st, other.id, { findText: 'a', replaceText: 'z' });
+    for (let i = 0; i < 22; i++) {
+      const [from, to] = i % 2 ? ['b', 'a'] : ['a', 'b'];
+      assert.equal((await P.replaceInTranslations(st, p.id, { findText: from, replaceText: to })).replacedEntries, 2);
+    }
+    const hist = await P.listHistory(st, p.id);
+    assert.equal(hist.length, 20);
+    assert.equal((await st.where('history', 'pid', p.id)).length, 20);
+    assert.equal(hist[0].label, "Ganti 'b' → 'a' (2 baris)");
+    assert.ok(hist.every((h, i) => i === 0 || h.ts < hist[i - 1].ts), 'newest first, strictly ordered');
+    assert.equal((await P.listHistory(st, other.id)).length, 1, 'other project untouched by the trim');
+    for (let i = 0; i < 20; i++) assert.equal(await P.undoApply(st, p.id), 2);
+    assert.equal(await P.undoApply(st, p.id), 0);
+    // 22 alternating replaces minus 20 undone leaves the first two: a→b→a.
+    assert.ok((await P.listEntries(st, p.id)).every(e => e.tgt === 'a'));
+    assert.ok((await P.listEntries(st, other.id)).every(e => e.tgt === 'z'));
+    await countersMatch(st, p.id, 'limit');
+  });
+
+  await t(`${label}: a failed batch leaves no history item without its entry changes (and vice versa)`, async () => {
+    const st = mk(), p = await P.createProject(st, 'AtomicUndo');
+    await P.addFile(st, p.id, 'a.ks', enc(KS_TAG));
+    await P.addFile(st, p.id, 'b.txt', enc(TXT));
+    const es = await P.listEntries(st, p.id);
+    await P.setTranslation(st, es[0].id, { tgt: 'tanpa tag' });
+    await P.setTranslation(st, es[2].id, { tgt: 'Halo', status: 'done' });
+    await P.replaceInTranslations(st, p.id, { findText: 'Halo', replaceText: 'Hai' }); // something to undo
+    const bad = { ...st, batch: async () => { throw new Error('injected batch failure'); } };
+    const statsBefore = await P.stats(bad, p.id);
+    const before = await snapAll(st);
+    const b = await P.exportBatch(st, p.id, { count: 99 });
+    const attempts = [
+      ['applyBatch', () => P.applyBatch(bad, p.id, b.text.replace(/\] /g, '] ~'))],
+      ['replaceInTranslations', () => P.replaceInTranslations(bad, p.id, { findText: 'Hai', replaceText: 'Yo' })],
+      ['qcFixTags', () => P.qcFixTags(bad, p.id, [es[0].id])],
+      ['renameSpeakerGlobally', () => P.renameSpeakerGlobally(bad, p.id, '花子', 'Hanako')],
+      ['undoApply', () => P.undoApply(bad, p.id)]
+    ];
+    for (const [what, run] of attempts) {
+      await assert.rejects(run, /injected batch failure/, what);
+      assert.equal(await snapAll(st), before, 'tables unchanged after failed ' + what);
+      assert.deepEqual(await P.stats(bad, p.id), statsBefore, 'cached stats unchanged after failed ' + what);
+    }
+    assert.equal(await P.undoApply(st, p.id), 1);
+    assert.equal((await st.get('entries', es[2].id)).tgt, 'Halo');
+    await countersMatch(st, p.id, 'undo after failures');
+  });
+}
+
+await t('ensureMigrated moves a legacy lastUndo into one history item and drops the field', async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'Legacy');
+  await P.addFile(st, p.id, 'b.txt', enc(TXT));
+  const es = await P.listEntries(st, p.id);
+  await P.setTranslation(st, es[0].id, { tgt: 'Baru', status: 'done' });
+  const raw = await st.get('projects', p.id);
+  raw.lastUndo = { ts: 1234, items: [{ id: es[0].id, tgt: '', tgtName: '', status: 'todo' }, { id: 'gone', tgt: 'x', tgtName: '', status: 'draft' }] };
+  await st.put('projects', raw);
+  const fresh = { ...st }; // new identity → empty meta cache, like a fresh app start
+  const migrated = await P.ensureMigrated(fresh, p.id);
+  assert.equal(migrated.lastUndo, undefined);
+  assert.equal((await st.get('projects', p.id)).lastUndo, undefined);
+  const hist = await st.where('history', 'pid', p.id);
+  assert.equal(hist.length, 1);
+  assert.deepEqual([hist[0].kind, hist[0].label, hist[0].ts, hist[0].items.length], ['batch', 'Perubahan sebelumnya', 1234, 2]);
+  assert.deepEqual(await P.canUndo(fresh, p.id), { id: hist[0].id, label: 'Perubahan sebelumnya', count: 2 });
+  assert.equal(await P.undoApply(fresh, p.id), 1, 'missing entries are skipped');
+  const e0 = await st.get('entries', es[0].id);
+  assert.deepEqual([e0.tgt, e0.status], ['', 'todo']);
+  await countersMatch(fresh, p.id, 'legacy undo');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

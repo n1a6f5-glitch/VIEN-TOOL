@@ -1,13 +1,28 @@
 // core/db.js – storage adapters with one async API: IndexedDB (browser) and in-memory (tests / fallback).
-// Tables: projects(id) · files(id, pid) · blobs(id, pid) · entries(id, pid, fid) · handles(id).
-const DB_VERSION = 2;
+// Tables: projects(id) · files(id, pid) · blobs(id, pid) · entries(id, pid, fid) · handles(id)
+//         · history(id, pid) · batches(id, pid) · orphans(id, pid, fid)   (v3; upgrades are additive only).
+//
+// Atomic writes: store.batch(ops) runs a list of operations in ONE transaction over the union of the
+// tables they name; either every op is applied or none is. It is an op list rather than a callback
+// because an IndexedDB transaction auto-commits as soon as it waits on a non-IDB promise.
+//   { op: 'put',         table, rec }            → rec.id
+//   { op: 'putMany',     table, recs }           → number of records written
+//   { op: 'delete',      table, id }             → undefined
+//   { op: 'deleteWhere', table, field, value }   → number of rows deleted (field must be an index)
+// Ops run in order (a later op sees earlier ones). Resolves to the per-op results; [] for no ops.
+// Unknown op/table rejects before anything is touched; any other failure (e.g. DataCloneError)
+// aborts the whole batch and rejects with the original error.
+const DB_VERSION = 3;
 const DELETE_CHUNK = 2000;
 const TABLES = {
   projects: [],
   files: ['pid'],
   blobs: ['pid'],
   entries: ['pid', 'fid'],
-  handles: []
+  handles: [],
+  history: ['pid'],
+  batches: ['pid'],
+  orphans: ['pid', 'fid']
 };
 const ENTRY_COMPOUND_INDEXES = [
   ['pid_gid', ['pid', 'gid']],
@@ -17,6 +32,24 @@ const ENTRY_COMPOUND_INDEXES = [
 
 export function uid() {
   return (globalThis.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+}
+
+const BATCH_OPS = new Set(['put', 'putMany', 'delete', 'deleteWhere']);
+
+// Validates the whole op list up front so a typo can never leave a half-applied batch.
+function batchTables(ops) {
+  if (!Array.isArray(ops)) throw new TypeError('batch: ops must be an array');
+  const tables = new Set();
+  for (const o of ops) {
+    if (!o || !BATCH_OPS.has(o.op)) throw new TypeError('batch: unknown op ' + JSON.stringify(o && o.op));
+    if (!Object.prototype.hasOwnProperty.call(TABLES, o.table)) throw new TypeError('batch: unknown table ' + JSON.stringify(o.table));
+    // IndexedDB can only find the rows through an index; enforce it here so both adapters agree.
+    if (o.op === 'deleteWhere' && !TABLES[o.table].includes(o.field)) {
+      throw new TypeError('batch: field ' + JSON.stringify(o.field) + ' is not an index of ' + o.table);
+    }
+    tables.add(o.table);
+  }
+  return [...tables];
 }
 
 function buildSearchHaystack(e) {
@@ -48,7 +81,7 @@ function matchEntryFilter(e, { fid, fidSet, status, qLow, gidFrom, onlyChoices }
 }
 
 export function createMemoryStore() {
-  const t = { projects: new Map(), files: new Map(), blobs: new Map(), entries: new Map(), handles: new Map() };
+  const t = Object.fromEntries(Object.keys(TABLES).map(tb => [tb, new Map()]));
   const clone = v => (v === undefined ? v : structuredClone(v));
   return {
     kind: 'memory',
@@ -65,6 +98,26 @@ export function createMemoryStore() {
       for (let i = 0; i < total; i++) t[table].delete(keys[i]);
       if (opts && typeof opts.onProgress === 'function') opts.onProgress({ deleted: total, total });
       return total;
+    },
+    async batch(ops) {
+      const tables = batchTables(ops);
+      // Work on copies of the touched tables and swap them in only when every op succeeded.
+      const work = {};
+      for (const tb of tables) work[tb] = new Map(t[tb]);
+      const out = [];
+      for (const o of ops) {
+        const m = work[o.table];
+        if (o.op === 'put') { m.set(o.rec.id, clone(o.rec)); out.push(o.rec.id); }
+        else if (o.op === 'putMany') { for (const r of o.recs) m.set(r.id, clone(r)); out.push(o.recs.length); }
+        else if (o.op === 'delete') { m.delete(o.id); out.push(undefined); }
+        else {
+          let n = 0;
+          for (const [k, r] of m) if (r[o.field] === o.value) { m.delete(k); n++; }
+          out.push(n);
+        }
+      }
+      for (const tb of tables) t[tb] = work[tb];
+      return out;
     },
     async queryEntries(pid, opts = {}) {
       const { fid, fids, status, q, onlyChoices = false, gidFrom = 0, offset = 0, limit = 0, knownTotal } = opts;
@@ -148,6 +201,50 @@ export function createIdbStore(name = 'vien-tool') {
         if (deleted < total) await new Promise(r => setTimeout(r, 0));
       }
       return total;
+    },
+    batch: async ops => {
+      const tables = batchTables(ops);
+      if (!ops.length) return [];
+      const db = await open();
+      return new Promise((res, rej) => {
+        const tx = db.transaction(tables, 'readwrite');
+        const out = [];
+        let failed = null;
+        const fail = err => {
+          if (failed) return;
+          failed = err || new Error('batch: transaction failed');
+          try { tx.abort(); } catch (e) { /* already finished */ }
+          rej(failed);
+        };
+        tx.oncomplete = () => { if (!failed) res(out); };
+        tx.onabort = () => fail(tx.error);
+        tx.onerror = ev => { if (ev && ev.target && ev.target.error) fail(ev.target.error); };
+        // Ops are chained through IDB callbacks only; awaiting anything else would let the tx commit early.
+        const step = i => {
+          if (failed) return;
+          try {
+            for (; i < ops.length; i++) {
+              const o = ops[i], os = tx.objectStore(o.table);
+              if (o.op === 'put') { os.put(o.rec); out.push(o.rec.id); }
+              else if (o.op === 'putMany') { for (const r of o.recs) os.put(r); out.push(o.recs.length); }
+              else if (o.op === 'delete') { os.delete(o.id); out.push(undefined); }
+              else {
+                const kr = os.index(o.field).getAllKeys(IDBKeyRange.only(o.value));
+                kr.onsuccess = () => {
+                  try {
+                    const keys = kr.result || [];
+                    for (const k of keys) os.delete(k);
+                    out.push(keys.length);
+                  } catch (e) { fail(e); return; }
+                  step(i + 1);
+                };
+                return;
+              }
+            }
+          } catch (e) { fail(e); }
+        };
+        step(0);
+      });
     },
     queryEntries: (pid, opts = {}) => run(['entries'], 'readonly', tx => new Promise((res, rej) => {
       const { fid, fids, status, q, onlyChoices = false, gidFrom = 0, offset = 0, limit = 0, knownTotal } = opts;

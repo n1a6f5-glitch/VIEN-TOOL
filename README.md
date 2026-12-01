@@ -12,6 +12,11 @@
 - `core/` — 100% platform-agnostic headless core (script engines, project store, QC, batch, Web Worker bridge, and upcoming random-access archive engines `.pfs`/`.xp3`).
 - `ui/` — Modular zero-bundler ES Module UI.
 
+## Backup Format
+- Workspace backups are ZIP files (`vien-<name>-<yyyymmdd-hhmm>.vien.zip`, format `vien-tool-backup` v3): `manifest.json`, `project.json`, `files.json`, `blobs/<fid>.bin` (original bytes), `entries.ndjson`, `orphans.ndjson`.
+- Restore always creates a new workspace; older backups (v2 JSON, gzip, `kopipe-backup`) can still be restored.
+- Before Re-parse and Clear, a safety snapshot in the same format is written to the browser's private storage (OPFS); the 3 newest per workspace are kept and can be restored from the Workspaces dialog.
+
 ## Development & Verification
 ```bash
 npm install
