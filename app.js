@@ -52,8 +52,26 @@ $('#log-toggle').onclick = () => {
 $('#con-copy').onclick = () => copyText($('#console-body').textContent || '', 'Log copied');
 $('#con-clear').onclick = () => clearConsole();
 
+// Persistent notice for IndexedDB conflicts with other tabs; null removes it.
+function dbBanner(text) {
+  let el = document.getElementById('db-banner');
+  if (text == null) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'db-banner';
+    el.setAttribute('role', 'alert');
+    document.body.prepend(el);
+  }
+  el.textContent = text;
+}
+
 (async () => {
-  ctx.store = await createStore('vien');
+  ctx.store = await createStore('vien', {
+    onBlocked: () => dbBanner('Tutup tab VIEN yang lain, lalu muat ulang.'),
+    onVersionChange: () => dbBanner('VIEN diperbarui di tab lain. Muat ulang halaman ini.')
+  });
+  // The open (and any upgrade it waited for) has finished, so a "blocked" notice is stale now.
+  dbBanner(null);
   ctx.snapshots = createSnapshotManager(opfsDirProvider);
   try {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();

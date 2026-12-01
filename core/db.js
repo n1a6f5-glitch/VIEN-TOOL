@@ -136,10 +136,15 @@ export function createMemoryStore() {
   };
 }
 
-export function createIdbStore(name = 'vien-tool') {
+// opts.onBlocked: another tab holds an older connection, so this open waits until that tab closes it.
+// opts.onVersionChange: another tab needs a newer version; this connection has already been closed so
+// that tab's upgrade can proceed, and this store can no longer be used until the page reloads.
+export function createIdbStore(name = 'vien-tool', opts = {}) {
+  const { onBlocked, onVersionChange } = opts || {};
   let dbp = null;
   const open = () => dbp || (dbp = new Promise((res, rej) => {
     const rq = indexedDB.open(name, DB_VERSION);
+    rq.onblocked = () => { if (typeof onBlocked === 'function') onBlocked(); };
     rq.onupgradeneeded = () => {
       const db = rq.result;
       const tx = rq.transaction;
@@ -152,7 +157,15 @@ export function createIdbStore(name = 'vien-tool') {
         if (!eos.indexNames.contains(iname)) eos.createIndex(iname, keyPath);
       }
     };
-    rq.onsuccess = () => res(rq.result);
+    rq.onsuccess = () => {
+      const db = rq.result;
+      // Without closing, the other tab's upgrade stays blocked for as long as this tab is open.
+      db.onversionchange = () => {
+        db.close();
+        if (typeof onVersionChange === 'function') onVersionChange();
+      };
+      res(db);
+    };
     rq.onerror = () => rej(rq.error);
   }));
   const run = async (tables, mode, fn) => {
@@ -321,7 +334,7 @@ export function createIdbStore(name = 'vien-tool') {
   };
 }
 
-export async function createStore(name) {
-  try { if (globalThis.indexedDB) { const s = createIdbStore(name); await s.all('projects'); return s; } } catch (e) { /* private mode etc. */ }
+export async function createStore(name, opts = {}) {
+  try { if (globalThis.indexedDB) { const s = createIdbStore(name, opts); await s.all('projects'); return s; } } catch (e) { /* private mode etc. */ }
   return createMemoryStore();
 }
