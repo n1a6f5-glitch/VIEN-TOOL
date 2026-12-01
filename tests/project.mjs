@@ -474,4 +474,44 @@ for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', 
   });
 }
 
+// — F1-D: re-import keeps the Artemis language-switch and initialTranslations branches as they were —
+const AST3 = 'ast={\r\ntext={\r\n[1]={name={name="宗冬"},ja={{"「しかたない」"}}},\r\n[2]={ja={{"地の文です"}}},\r\n[3]={name={name="花子"},ja={{"「やあ」"}}},\r\n},\r\n}\r\n';
+// The same scene with an `en` translation on its first line, as written by repack in Multi-Lang en mode.
+const astWithEn = async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'en-src');
+  const { file } = await P.addFile(st, p.id, 'c.ast', enc(AST3), { astLang: 'en' });
+  const [e0] = await P.listEntries(st, p.id);
+  await P.setTranslation(st, e0.id, { tgt: '「No choice.」', tgtName: 'Munefuyu', status: 'done' });
+  return (await P.repackFile(st, file.id)).bytes;
+};
+const rowsOf = async (st, pid) => (await P.listEntries(st, pid)).map(e => [e.idx, e.gid, e.tgt, e.tgtName, e.status]);
+
+await t('re-import: AST language switch takes translations from the file, then keeps them on the next re-import', async () => {
+  const enBytes = await astWithEn();
+  const st = createMemoryStore(), p = await P.createProject(st, 'ast-lang');
+  const { file } = await P.addFile(st, p.id, 'c.ast', enc(AST3), { astLang: 'ja' });
+  const es = await P.listEntries(st, p.id);
+  await P.setTranslation(st, es[1].id, { tgt: 'TL narasi' });
+  await P.setTranslation(st, es[2].id, { tgt: 'TL hanako', status: 'done' });
+  const r = await P.updateFileSource(st, file.id, enBytes, { astLang: 'en' });
+  assert.equal(r.kept, 1);
+  assert.deepEqual(await rowsOf(st, p.id), [['0', 1, '「No choice.」', 'Munefuyu', 'done'], ['1', 2, '', '', 'todo'], ['2', 3, '', '', 'todo']]);
+  assert.deepEqual((await P.listEntries(st, p.id)).map(e => e.id), es.map(e => e.id), 'entry ids survive the switch');
+  await P.setTranslation(st, es[1].id, { tgt: 'Narasi baru' });
+  const r2 = await P.updateFileSource(st, file.id, enBytes, { astLang: 'en' });
+  assert.equal(r2.kept, 2);
+  assert.deepEqual(await rowsOf(st, p.id), [['0', 1, '「No choice.」', 'Munefuyu', 'done'], ['1', 2, 'Narasi baru', '', 'draft'], ['2', 3, '', '', 'todo']]);
+  await countersMatch(st, p.id, 'ast language switch');
+});
+
+await t('re-import: initialTranslations fill lines whose stored entry has no translation', async () => {
+  const enBytes = await astWithEn();
+  const st = createMemoryStore(), p = await P.createProject(st, 'ast-init');
+  const { file } = await P.addFile(st, p.id, 'c.ast', enc(AST3), { astLang: 'en' });
+  const r = await P.updateFileSource(st, file.id, enBytes, { astLang: 'en' });
+  assert.equal(r.kept, 1);
+  assert.deepEqual(await rowsOf(st, p.id), [['0', 1, '「No choice.」', 'Munefuyu', 'done'], ['1', 2, '', '', 'todo'], ['2', 3, '', '', 'todo']]);
+  await countersMatch(st, p.id, 'initialTranslations');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
