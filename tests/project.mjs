@@ -788,4 +788,26 @@ for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', 
   });
 }
 
+await t('ensureMigrated moves a legacy lastUndo into one history item and drops the field', async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'Legacy');
+  await P.addFile(st, p.id, 'b.txt', enc(TXT));
+  const es = await P.listEntries(st, p.id);
+  await P.setTranslation(st, es[0].id, { tgt: 'Baru', status: 'done' });
+  const raw = await st.get('projects', p.id);
+  raw.lastUndo = { ts: 1234, items: [{ id: es[0].id, tgt: '', tgtName: '', status: 'todo' }, { id: 'gone', tgt: 'x', tgtName: '', status: 'draft' }] };
+  await st.put('projects', raw);
+  const fresh = { ...st }; // new identity → empty meta cache, like a fresh app start
+  const migrated = await P.ensureMigrated(fresh, p.id);
+  assert.equal(migrated.lastUndo, undefined);
+  assert.equal((await st.get('projects', p.id)).lastUndo, undefined);
+  const hist = await st.where('history', 'pid', p.id);
+  assert.equal(hist.length, 1);
+  assert.deepEqual([hist[0].kind, hist[0].label, hist[0].ts, hist[0].items.length], ['batch', 'Perubahan sebelumnya', 1234, 2]);
+  assert.deepEqual(await P.canUndo(fresh, p.id), { id: hist[0].id, label: 'Perubahan sebelumnya', count: 2 });
+  assert.equal(await P.undoApply(fresh, p.id), 1, 'missing entries are skipped');
+  const e0 = await st.get('entries', es[0].id);
+  assert.deepEqual([e0.tgt, e0.status], ['', 'todo']);
+  await countersMatch(fresh, p.id, 'legacy undo');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

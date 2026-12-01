@@ -308,17 +308,32 @@ export async function recount(store, pid) {
 
 export async function ensureMigrated(store, pid) {
   const c = getCache(store, pid);
-  if (c.proj && c.proj.schemaVersion === SCHEMA_VERSION && c.proj.stats && typeof c.proj.stats.total === 'number') {
+  if (c.proj && c.proj.schemaVersion === SCHEMA_VERSION && c.proj.stats && typeof c.proj.stats.total === 'number' && !c.proj.lastUndo) {
     return c.proj;
   }
-  const p = await store.get('projects', pid);
+  let p = await store.get('projects', pid);
   if (!p) return null;
   if (p.schemaVersion !== SCHEMA_VERSION || !p.stats || typeof p.stats.total !== 'number') {
     await recount(store, pid);
-    return getCache(store, pid).proj || store.get('projects', pid);
+    p = getCache(store, pid).proj || await store.get('projects', pid);
+  } else {
+    c.proj = p;
   }
-  c.proj = p;
-  return p;
+  if (p && p.lastUndo) await migrateLastUndo(store, p);
+  return getCache(store, pid).proj || p;
+}
+
+// Pre-v3 projects kept a single undo step on the record; it becomes the only history item, in the same batch that
+// drops the field, so the step is neither lost nor duplicated.
+async function migrateLastUndo(store, pc) {
+  const p = draftProject(pc);
+  const { ts, items } = p.lastUndo;
+  delete p.lastUndo;
+  const ops = Array.isArray(items) && items.length
+    ? [{ op: 'put', table: 'history', rec: { id: uid(), pid: p.id, ts: typeof ts === 'number' ? ts : Date.now(), kind: 'batch', label: 'Perubahan sebelumnya', items } }]
+    : [];
+  await store.batch([...ops, { op: 'put', table: 'projects', rec: p }]);
+  getCache(store, p.id).proj = p;
 }
 
 export async function getFileBlob(store, f) {
@@ -592,7 +607,6 @@ export async function removeAllFiles(store, pid, opts = {}) {
     p.stats = emptyStats();
     p.nextGid = 1;
     p.nextOrder = 1;
-    delete p.lastUndo;
     await touch(store, p);
   }
 }
