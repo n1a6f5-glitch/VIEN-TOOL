@@ -36,6 +36,11 @@ export async function renderRepack(v) {
     markQcDirty();
     ctx.proj = await P.ensureMigrated(ctx.store, p.id);
     logOut(`Memuat ${sum.totalEntries} baris dari ${items.length} file.`);
+    if (sum.updatedFiles) {
+      const line = P.formatReimportSummary(sum.reimport);
+      logOut(`Impor ulang: ${line}.`);
+      toast(line);
+    }
     await render();
   }
 

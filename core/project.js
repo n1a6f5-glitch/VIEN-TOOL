@@ -7,6 +7,7 @@ import { sortGls, applyGls } from './util.js';
 import { analyzeTagSafety, stripTagsForAi, fixTags, validate, glossaryRules, CRIT_TYPES } from './qc.js';
 import { matchVndb, buildGls } from './vndb.js';
 import { createLog, summarizeLog, formatLog } from './log.js';
+import { matchEntries } from './match.js';
 
 export const SCHEMA_VERSION = 2;
 export const STATUS = ['todo', 'draft', 'done', 'flag'];
@@ -358,26 +359,49 @@ export async function addFile(store, pid, name, bytes, opts = {}) {
   return { file, count: entries.length, skipped: ex.skipped || [], log: logJson };
 }
 
-// Update an existing file's source bytes while preserving translations whose idx+src or src match
-export async function updateFileSource(store, fid, bytes, opts = {}) {
-  const f = await store.get('files', fid); if (!f) throw new Error('File tidak ada');
-  const p = await ensureMigrated(store, f.pid); if (!p) throw new Error('Proyek tidak ada');
+const NOTE_TAGS = 'tag <T#> tidak cocok';
+const NOTE_SIMILAR = 'sumber berubah, periksa ulang';
+const SAMPLE_CAP = 20;
+const hasText = s => !!(s && s.trim());
+const clip60 = s => [...String(s || '')].slice(0, 60).join('');
+
+// Computes a full re-import of file `f` in memory and writes nothing. It advances `p.nextGid` and
+// `p.stats`, so callers hand it a draft copy of the project (see draftProject).
+async function planFileSource(store, f, p, bytes, opts) {
   const sg = sortGls(p.glossary || {});
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const log = opts.log || createLog({ cap: 500, meta: { name: f.name, path: f.path || f.name, size: u8.length } });
   const ex = await importScript(f.name, u8, { sg, ...opts, log });
 
-  const oldEntries = await store.where('entries', 'fid', fid);
+  const oldEntries = await store.where('entries', 'fid', f.id);
   oldEntries.sort((a, b) => a.gid - b.gid);
-  const byIdx = new Map(oldEntries.map(e => [String(e.idx), e]));
-  const bySrc = new Map();
-  for (const e of oldEntries) {
-    if (e.tgt && e.tgt.trim()) {
-      const k = (e.name || '') + '\0' + e.src;
-      if (!bySrc.has(k)) bySrc.set(k, []);
-      bySrc.get(k).push(e);
-    }
+  const lines = [];
+  for (let i = 0; i < ex.lines.length; i++) {
+    const m = LINE_RE.exec(ex.lines[i]); if (!m) continue;
+    lines.push({ idx: m[1], name: m[2], src: m[4] || '', lineIndex: i });
   }
+  const { pairs, unmatchedOld } = matchEntries(oldEntries, lines);
+  const pairAt = new Array(lines.length).fill(null);
+  for (const pr of pairs) pairAt[pr.newIndex] = pr;
+
+  const astLangChanged = ex.kind === 'ast' && ((f.meta && f.meta.astLang) || 'ja') !== ((ex.meta && ex.meta.astLang) || 'ja');
+  const initTr = ex.initialTranslations || null;
+  const ts = Date.now();
+  // kept/moved/normalized count pairs per tier and added counts lines without a pair; flagged counts lines this
+  // re-import marked `flag` (every `similar` pair plus pairs whose tags no longer fit the new source).
+  const report = {
+    total: lines.length, kept: 0, moved: 0, normalized: 0, flagged: 0, orphaned: 0, added: 0, removed: unmatchedOld.length,
+    samples: { kept: [], moved: [], normalized: [], flagged: [], orphaned: [], added: [] }
+  };
+  const sample = (cat, idx, src, tgt) => {
+    const a = report.samples[cat];
+    if (a.length < SAMPLE_CAP) a.push({ idx, src: clip60(src), tgt: clip60(tgt) });
+  };
+  const orphans = [];
+  const orphan = (e, reason) => {
+    orphans.push({ id: uid(), pid: f.pid, fid: f.id, ts, gid: e.gid, idx: e.idx, name: e.name, src: e.src, tgt: e.tgt, tgtName: e.tgtName || '', status: e.status, reason });
+    sample('orphaned', e.idx, e.src, e.tgt);
+  };
 
   const oldFs = f.stats || emptyStats();
   p.stats.total = Math.max(0, p.stats.total - oldFs.total);
@@ -386,67 +410,100 @@ export async function updateFileSource(store, fid, bytes, opts = {}) {
   const newEntries = [];
   const fStats = emptyStats();
   let kept = 0;
-
-  for (let i = 0; i < ex.lines.length; i++) {
-    const m = LINE_RE.exec(ex.lines[i]); if (!m) continue;
-    const idx = m[1], nm = m[2], body = m[4] || '';
-    let match = byIdx.get(String(idx));
-    if (!match || match.src !== body) {
-      const list = bySrc.get((nm || '') + '\0' + body);
-      if (list && list.length) match = list.shift();
-      else if (match && (!match.tgt || !match.tgt.trim())) match = null;
-    }
+  for (let k = 0; k < lines.length; k++) {
+    const { idx, name: nm, src: body, lineIndex: i } = lines[k];
+    const pr = pairAt[k], match = pr ? pr.old : null;
     const gid = (i < oldEntries.length) ? oldEntries[i].gid : p.nextGid++;
-    const astLangChanged = ex.kind === 'ast' && ((f.meta && f.meta.astLang) || 'ja') !== ((ex.meta && ex.meta.astLang) || 'ja');
-    const initTr = ex.initialTranslations || null;
     const init = initTr && initTr[idx];
-    let tgt = '', tgtName = '', status = 'todo', note;
-    if (astLangChanged && init && init.tgt && init.tgt.trim()) {
-      tgt = init.tgt;
-      tgtName = init.tgtName || '';
-      status = 'done';
+    const hasInit = !!(init && hasText(init.tgt));
+    const rec = { id: match ? match.id : uid(), pid: f.pid, fid: f.id, idx, gid, name: nm, src: body, tgt: '', tgtName: '', status: 'todo', kind: detectEntryKind(nm, body) };
+    let flagged = false;
+    if (astLangChanged) {
+      // The file now speaks another language: its own translations win; a stored one with no replacement is kept aside.
+      if (hasInit) { rec.tgt = init.tgt; rec.tgtName = init.tgtName || ''; rec.status = 'done'; kept++; }
+      else if (match && hasText(match.tgt)) orphan(match, 'lang_changed');
+    } else if (match && hasText(match.tgt)) {
+      rec.tgt = match.tgt;
+      rec.tgtName = match.tgtName || '';
+      if (pr.tier === 'similar') {
+        rec.status = 'flag';
+        rec.note = NOTE_SIMILAR;
+        rec.srcWas = match.src;
+        flagged = true;
+      } else {
+        rec.status = STATUS.includes(match.status) ? match.status : 'draft';
+        if (match.note !== undefined) rec.note = match.note;
+        if (match.srcWas !== undefined) rec.srcWas = match.srcWas;
+        if (!checkTags(body, rec.tgt)) { rec.status = 'flag'; rec.note = NOTE_TAGS; flagged = true; }
+      }
       kept++;
-    } else if (!astLangChanged && match && match.tgt && match.tgt.trim()) {
-      tgt = match.tgt;
-      tgtName = match.tgtName || '';
-      status = match.status === 'done' ? 'done' : 'draft';
-      if (!checkTags(body, tgt)) { status = 'flag'; note = 'tag <T#> tidak cocok'; }
-      kept++;
-    } else if (init && init.tgt && init.tgt.trim()) {
-      tgt = init.tgt;
-      tgtName = init.tgtName || '';
-      status = 'done';
+    } else if (hasInit) {
+      rec.tgt = init.tgt;
+      rec.tgtName = init.tgtName || '';
+      rec.status = 'done';
       kept++;
     }
-    const rec = { id: (match && match.id) || uid(), pid: f.pid, fid, idx, gid, name: nm, src: body, tgt, tgtName, status, kind: detectEntryKind(nm, body) };
-    if (note) rec.note = note;
+    if (!pr) { report.added++; sample('added', idx, body, rec.tgt); }
+    else if (pr.tier !== 'similar') {
+      const cat = pr.tier === 'exact' ? 'kept' : pr.tier;
+      report[cat]++;
+      sample(cat, idx, body, rec.tgt);
+    }
+    if (flagged) { report.flagged++; sample('flagged', idx, body, rec.tgt); }
     newEntries.push(rec);
     fStats.total++;
-    fStats[status]++;
+    fStats[rec.status]++;
   }
+  for (const e of unmatchedOld) if (hasText(e.tgt)) orphan(e, 'unmatched');
+  report.orphaned = orphans.length;
 
   if (ex.kind === 'scn' && newEntries.length === 0 && summarizeLog(log) === 'ok') {
     log.warn('entries', 'Berkas .scn menghasilkan 0 entri teks');
   }
   const logJson = log.toJSON ? log.toJSON() : { entries: log.entries || [], status: summarizeLog(log) };
-
-  await store.deleteWhere('entries', 'fid', fid);
-  await store.put('blobs', { id: fid, pid: f.pid, bytes: new Uint8Array(u8), tagStore: ex.tagStore });
-  f.size = u8.length;
-  f.kind = ex.kind;
-  f.meta = ex.meta;
-  f.entryCount = newEntries.length;
-  f.stats = fStats;
-  f.logStatus = summarizeLog(logJson);
-  f.importLog = logJson;
-  await store.put('files', f);
-  await putEntriesChunked(store, newEntries);
-
+  const file = {
+    ...f, size: u8.length, kind: ex.kind, meta: ex.meta,
+    entryCount: newEntries.length, stats: fStats, logStatus: summarizeLog(logJson), importLog: logJson
+  };
   p.stats.total += fStats.total;
   for (const k of STATUS) p.stats[k] += fStats[k];
-  await touch(store, p);
+  return { file, entries: newEntries, orphans, report, kept, u8, tagStore: ex.tagStore, skipped: ex.skipped || [], log: logJson };
+}
+
+// Re-import a file's source bytes. Translations follow their lines via tiered matching (core/match.js);
+// stored translations that no longer fit any line go to `orphans`. Everything lands in one atomic batch.
+export async function updateFileSource(store, fid, bytes, opts = {}) {
+  const f = await store.get('files', fid); if (!f) throw new Error('File tidak ada');
+  const pc = await ensureMigrated(store, f.pid); if (!pc) throw new Error('Proyek tidak ada');
+  const p = draftProject(pc);
+  const plan = await planFileSource(store, f, p, bytes, opts);
+  const ops = [
+    { op: 'deleteWhere', table: 'entries', field: 'fid', value: fid },
+    { op: 'put', table: 'blobs', rec: { id: fid, pid: f.pid, bytes: new Uint8Array(plan.u8), tagStore: plan.tagStore } },
+    { op: 'put', table: 'files', rec: plan.file },
+    { op: 'putMany', table: 'entries', recs: plan.entries }
+  ];
+  if (plan.orphans.length) ops.push({ op: 'putMany', table: 'orphans', recs: plan.orphans });
+  await commitWithProject(store, p, ops);
   getCache(store, f.pid).files = null;
-  return { file: f, count: newEntries.length, kept, skipped: ex.skipped || [], log: logJson };
+  return { file: plan.file, count: plan.entries.length, kept: plan.kept, skipped: plan.skipped, log: plan.log, report: plan.report };
+}
+
+// Same report updateFileSource would give for these bytes, without writing anything.
+export async function previewFileSource(store, fid, bytes, opts = {}) {
+  const f = await store.get('files', fid); if (!f) throw new Error('File tidak ada');
+  const pc = await ensureMigrated(store, f.pid); if (!pc) throw new Error('Proyek tidak ada');
+  return (await planFileSource(store, f, draftProject(pc), bytes, opts)).report;
+}
+
+const REIMPORT_KEYS = ['kept', 'moved', 'normalized', 'flagged', 'orphaned', 'added', 'removed'];
+const emptyReimport = () => Object.fromEntries(REIMPORT_KEYS.map(k => [k, 0]));
+const addReimport = (agg, report) => { if (report) for (const k of REIMPORT_KEYS) agg[k] += report[k] || 0; };
+
+// One line for logs/toasts after a re-import, e.g. "12 baris dipertahankan, 3 dipindah, 1 perlu dicek, 2 yatim".
+export function formatReimportSummary(agg) {
+  const a = agg || emptyReimport();
+  return `${(a.kept || 0) + (a.normalized || 0)} baris dipertahankan, ${a.moved || 0} dipindah, ${a.flagged || 0} perlu dicek, ${a.orphaned || 0} yatim`;
 }
 
 export async function removeAllFiles(store, pid, opts = {}) {
@@ -617,6 +674,8 @@ export async function setTranslation(store, id, { tgt, tgtName, status, autoFix 
   if (status) e.status = status;
   else if (tgt !== undefined) e.status = e.tgt.trim() ? (e.status === 'done' ? 'done' : 'draft') : 'todo';
   if (e.tgt && !checkTags(e.src, e.tgt)) { e.status = 'flag'; e.note = 'tag <T#> tidak cocok'; } else if (e.status === 'flag' && checkTags(e.src, e.tgt)) { e.status = 'draft'; delete e.note; }
+  // srcWas marks a translation carried over a changed source; marking it done means it was reviewed.
+  if (e.status === 'done') delete e.srcWas;
   if (e.status === oldStatus) {
     await store.put('entries', e);
     return e;
@@ -924,6 +983,7 @@ export async function importFolderBatch(store, pid, rawItems, opts = {}) {
     errorCount: 0,
     totalEntries: 0,
     aborted: false,
+    reimport: emptyReimport(),
     results: []
   };
 
@@ -987,7 +1047,8 @@ export async function importFolderBatch(store, pid, rawItems, opts = {}) {
         else summary.okCount++;
         summary.updatedFiles++;
         summary.totalEntries += r.count;
-        summary.results.push({ id: r.file.id, path: item.path, name: item.name, kind: r.file.kind, status: st === 'ok' && r.count === 0 ? 'warn' : st, entryCount: r.count, kept: r.kept, log: r.log });
+        addReimport(summary.reimport, r.report);
+        summary.results.push({ id: r.file.id, path: item.path, name: item.name, kind: r.file.kind, status: st === 'ok' && r.count === 0 ? 'warn' : st, entryCount: r.count, kept: r.kept, report: r.report, log: r.log });
       } else {
         const r = await addFile(store, pid, item.name, bytes, { path: item.path, txtHint, vntpFilter, scnLang, astLang, log });
         existingByPath.set(item.path, r.file);
@@ -1368,6 +1429,7 @@ export async function renameSpeakerGlobally(store, pid, rawName, translatedName)
 export async function reparseStoredFiles(store, pid, { onProgress, scnLang, astLang } = {}) {
   const files = await listFiles(store, pid);
   let updatedFiles = 0, addedLines = 0, keptLines = 0;
+  const reimport = emptyReimport();
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     if (onProgress) onProgress({ index: i + 1, total: files.length, name: f.path || f.name });
@@ -1382,7 +1444,8 @@ export async function reparseStoredFiles(store, pid, { onProgress, scnLang, astL
     updatedFiles++;
     addedLines += Math.max(0, r.count - oldCount);
     keptLines += r.kept || 0;
+    addReimport(reimport, r.report);
   }
   await recount(store, pid);
-  return { updatedFiles, addedLines, keptLines };
+  return { updatedFiles, addedLines, keptLines, reimport };
 }

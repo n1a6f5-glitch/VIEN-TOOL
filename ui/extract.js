@@ -76,7 +76,11 @@ export async function renderExtract(v) {
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
       const ms = (performance.now() - t0).toFixed(0);
       logOut(`Extract selesai (${ms}ms): +${sum.importedFiles} baru, ${sum.updatedFiles} diperbarui, ${sum.totalEntries} baris.`);
-      toast(`${sum.totalEntries} baris dimuat`);
+      if (sum.updatedFiles) {
+        const line = P.formatReimportSummary(sum.reimport);
+        logOut(`Impor ulang: ${line}.`);
+        toast(line);
+      } else toast(`${sum.totalEntries} baris dimuat`);
       await render();
     } catch (err) {
       toastError('Extract gagal', err);
@@ -149,6 +153,9 @@ export async function renderExtract(v) {
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
       logOut(`Re-parse ${r.updatedFiles} file (+${r.addedLines} baru, ${r.keptLines} TL aman).`);
+      const line = P.formatReimportSummary(r.reimport);
+      logOut(`Re-parse: ${line}.`);
+      toast(line);
       await render();
     })
   }, 'Re-parse');

@@ -514,4 +514,131 @@ await t('re-import: initialTranslations fill lines whose stored entry has no tra
   await countersMatch(st, p.id, 'initialTranslations');
 });
 
+// — F1-D: tiered re-import, orphans, one atomic batch —
+const RE_LINES = [['太郎', '「おはよう」'], ['花子', '「こんにちは」'], ['太郎', '「今日はいい天気ですね」'], ['花子', '「そうですね、散歩しましょう」']];
+const txtOf = rows => rows.map(([n, s]) => `【${n}】\n${s}\n`).join('');
+const RE_TL = ['Pagi', 'Halo', 'Cuaca bagus ya', 'Iya, ayo jalan'];
+// Imports RE_LINES and translates each line: done, draft, flag (with a note), draft.
+const seedReimport = async st => {
+  const p = await P.createProject(st, 'reimport');
+  const { file } = await P.addFile(st, p.id, 'r.txt', enc(txtOf(RE_LINES)));
+  const es = await P.listEntries(st, p.id);
+  await P.setTranslation(st, es[0].id, { tgt: RE_TL[0], status: 'done' });
+  await P.setTranslation(st, es[1].id, { tgt: RE_TL[1] });
+  await P.setTranslation(st, es[2].id, { tgt: RE_TL[2] });
+  await P.setTranslation(st, es[3].id, { tgt: RE_TL[3] });
+  // A reviewer's manual flag (setTranslation clears flags whose tags are fine), then resync the counters.
+  await st.put('entries', { ...(await st.get('entries', es[2].id)), status: 'flag', note: 'cek nama' });
+  await P.recount(st, p.id);
+  return { p, file, es };
+};
+const bySrc = async (st, pid) => Object.fromEntries((await P.listEntries(st, pid)).map(e => [e.src, e]));
+
+let reSeq = 0;
+for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', () => createIdbStore('vien-reimport-' + (++reSeq))]]) {
+  await t(`${label}: re-import with a line inserted at the top keeps every translation on its own line`, async () => {
+    const st = mk(), { p, file, es } = await seedReimport(st);
+    const r = await P.updateFileSource(st, file.id, enc(txtOf([['次郎', '「新しい行」'], ...RE_LINES])));
+    const m = await bySrc(st, p.id);
+    RE_LINES.forEach(([, s], i) => assert.equal(m[s].tgt, RE_TL[i], s));
+    assert.equal(m['「新しい行」'].tgt, '');
+    assert.equal(m['「新しい行」'].status, 'todo');
+    assert.deepEqual(RE_LINES.map(([, s]) => m[s].id), es.map(e => e.id), 'ids travel with their lines');
+    assert.equal(m['「おはよう」'].status, 'done');
+    assert.equal(m['「今日はいい天気ですね」'].status, 'flag');
+    assert.equal(m['「今日はいい天気ですね」'].note, 'cek nama');
+    assert.equal(r.report.moved, 4);
+    assert.equal(r.report.added, 1);
+    assert.equal(r.report.orphaned, 0);
+    assert.equal((await st.all('orphans')).length, 0);
+    await countersMatch(st, p.id, 'insert at top');
+  });
+
+  await t(`${label}: slightly changed source → flag + srcWas; fully changed source → orphan + todo row`, async () => {
+    const st = mk(), { p, file, es } = await seedReimport(st);
+    const rows = RE_LINES.map(r => [...r]);
+    rows[1][1] = '「こんにちはー」'; // slight edit at the same idx
+    rows[3][1] = '「まったく別の台詞になった」'; // replaced line
+    const r = await P.updateFileSource(st, file.id, enc(txtOf(rows)));
+    const m = await bySrc(st, p.id);
+    const sim = m['「こんにちはー」'];
+    assert.equal(sim.tgt, RE_TL[1]);
+    assert.equal(sim.status, 'flag');
+    assert.equal(sim.note, 'sumber berubah, periksa ulang');
+    assert.equal(sim.srcWas, '「こんにちは」');
+    assert.equal(sim.id, es[1].id);
+    const gone = m['「まったく別の台詞になった」'];
+    assert.equal(gone.tgt, '', 'old translation must not stick to a different line');
+    assert.equal(gone.status, 'todo');
+    const orphans = await st.all('orphans');
+    assert.equal(orphans.length, 1);
+    const [o] = orphans;
+    assert.deepEqual([o.pid, o.fid, o.gid, o.idx, o.src, o.tgt, o.status, o.reason], [p.id, file.id, es[3].gid, es[3].idx, '「そうですね、散歩しましょう」', RE_TL[3], 'draft', 'unmatched']);
+    assert.equal(typeof o.ts, 'number');
+    assert.deepEqual([r.report.kept, r.report.flagged, r.report.orphaned, r.report.added, r.report.removed], [2, 1, 1, 1, 1]);
+    assert.deepEqual(r.report.samples.orphaned, [{ idx: es[3].idx, src: '「そうですね、散歩しましょう」', tgt: RE_TL[3] }]);
+    await countersMatch(st, p.id, 'similar + orphan');
+    // Reviewing the carried translation clears its srcWas.
+    await P.setTranslation(st, sim.id, { status: 'done' });
+    assert.equal((await st.get('entries', sim.id)).srcWas, undefined);
+    await countersMatch(st, p.id, 'review similar');
+  });
+
+  await t(`${label}: re-import of the same bytes keeps ids, gids, statuses and notes; nothing orphaned`, async () => {
+    const st = mk(), { p, file } = await seedReimport(st);
+    const before = (await P.listEntries(st, p.id)).map(e => [e.id, e.gid, e.tgt, e.status, e.note]);
+    const r = await P.updateFileSource(st, file.id, enc(txtOf(RE_LINES)));
+    assert.deepEqual((await P.listEntries(st, p.id)).map(e => [e.id, e.gid, e.tgt, e.status, e.note]), before);
+    assert.deepEqual([r.report.total, r.report.kept, r.report.moved, r.report.normalized, r.report.flagged, r.report.orphaned, r.report.added, r.report.removed], [4, 4, 0, 0, 0, 0, 0, 0]);
+    assert.equal((await st.all('orphans')).length, 0);
+    await countersMatch(st, p.id, 'same bytes');
+  });
+
+  await t(`${label}: a failed re-import batch changes no table and no cached counter; preview writes nothing`, async () => {
+    const st = mk(), { p, file } = await seedReimport(st);
+    const rows = [['次郎', '「新しい行」'], ...RE_LINES.slice(0, 3), ['花子', '「別物」']];
+    const bad = { ...st, batch: async () => { throw new Error('injected batch failure'); } };
+    const statsBefore = await P.stats(bad, p.id);
+    const before = await snapAll(st);
+    await assert.rejects(() => P.updateFileSource(bad, file.id, enc(txtOf(rows))), /injected batch failure/);
+    assert.equal(await snapAll(st), before, 'tables unchanged after failed re-import');
+    assert.deepEqual(await P.stats(bad, p.id), statsBefore, 'cached stats unchanged after failed re-import');
+    const preview = await P.previewFileSource(st, file.id, enc(txtOf(rows)));
+    assert.equal(await snapAll(st), before, 'preview wrote nothing');
+    const r = await P.updateFileSource(st, file.id, enc(txtOf(rows)));
+    assert.deepEqual(preview, r.report);
+    assert.equal(r.report.orphaned, 1);
+    await countersMatch(st, p.id, 're-import after failure');
+  });
+
+  await t(`${label}: AST language switch keeps a dropped translation as a lang_changed orphan`, async () => {
+    const enBytes = await astWithEn();
+    const st = mk(), p = await P.createProject(st, 'ast-orphan');
+    const { file } = await P.addFile(st, p.id, 'c.ast', enc(AST3), { astLang: 'ja' });
+    const es = await P.listEntries(st, p.id);
+    await P.setTranslation(st, es[0].id, { tgt: 'diganti file' });
+    await P.setTranslation(st, es[1].id, { tgt: 'TL narasi' });
+    const r = await P.updateFileSource(st, file.id, enBytes, { astLang: 'en' });
+    assert.deepEqual(await rowsOf(st, p.id), [['0', 1, '「No choice.」', 'Munefuyu', 'done'], ['1', 2, '', '', 'todo'], ['2', 3, '', '', 'todo']]);
+    const orphans = await st.all('orphans');
+    assert.deepEqual(orphans.map(o => [o.idx, o.tgt, o.reason]), [['1', 'TL narasi', 'lang_changed']]);
+    assert.equal(r.report.orphaned, 1);
+    await countersMatch(st, p.id, 'ast lang orphan');
+  });
+}
+
+await t('folder import and re-parse report re-import counts', async () => {
+  const st = createMemoryStore(), pr = await P.createProject(st, 'agg');
+  await P.importFolderBatch(st, pr.id, [{ path: 'r.txt', bytes: enc(txtOf(RE_LINES)) }]);
+  const es = await P.listEntries(st, pr.id);
+  await P.setTranslation(st, es[3].id, { tgt: 'akan yatim' });
+  const sum = await P.importFolderBatch(st, pr.id, [{ path: 'r.txt', bytes: enc(txtOf([...RE_LINES.slice(0, 3), ['花子', '「別物」']])) }]);
+  assert.equal(sum.reimport.orphaned, 1);
+  assert.equal(sum.reimport.kept, 3);
+  assert.equal(sum.results[0].report.orphaned, 1);
+  assert.equal(P.formatReimportSummary(sum.reimport), '3 baris dipertahankan, 0 dipindah, 0 perlu dicek, 1 yatim');
+  const rp = await P.reparseStoredFiles(st, pr.id);
+  assert.deepEqual([rp.reimport.kept, rp.reimport.orphaned, rp.reimport.flagged], [4, 0, 0]);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
