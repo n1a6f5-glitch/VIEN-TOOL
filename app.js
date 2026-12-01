@@ -1,5 +1,6 @@
 // VIEN — Minimalist VN Script & Archive Localization Workstation.
 import { createStore } from './core/db.js';
+import { VERSION } from './core/version.js';
 import { $, lsSet, copyText, logOut, clearConsole } from './ui/dom.js';
 import { ctx, S, ensureWorkspace, registerRoutes, render } from './ui/state.js';
 import { openWorkspaceModal, openFormatsModal } from './ui/modal.js';
@@ -92,6 +93,6 @@ $('#con-clear').onclick = () => clearConsole();
   }
 
   await ensureWorkspace();
-  logOut('VIEN v3.2.7 ready.');
+  logOut(`VIEN v${VERSION} ready.`);
   await render();
 })();
