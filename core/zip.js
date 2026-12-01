@@ -9,13 +9,12 @@ export function normZipPath(p) {
 }
 
 const hasCompression = () => typeof CompressionStream !== 'undefined';
-const pipeToBlob = (parts, stream) => new Response(new Blob(parts).stream().pipeThrough(stream)).blob();
 
 // opts.blobParts: wrap every added file in a Blob right away so the caller's Uint8Array can be released
 // (the browser may page Blob data out of the JS heap). toUint8Array() is then unavailable; use toBlob().
 export function createZipWriter({ blobParts = false } = {}) {
   const enc = new TextEncoder(), parts = [], central = [];
-  let off = 0, count = 0, pending = Promise.resolve(), inflight = 0;
+  let off = 0, count = 0, inflight = 0;
   const d = new Date();
   const dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1));
   const dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate());
@@ -36,17 +35,42 @@ export function createZipWriter({ blobParts = false } = {}) {
     count++;
   }
 
-  // Deflated adds are async; chain them so offsets follow call order even if the caller forgets to await.
-  function addDeflated(nameOrPath, chunks) {
-    const run = async () => {
-      let crc = 0xFFFFFFFF, usize = 0;
-      for (const c of chunks) { crc = crcUpdate(crc, c); usize += c.length; }
-      const data = await pipeToBlob(chunks, new CompressionStream('deflate-raw'));
-      push(nameOrPath, 8, (crc ^ 0xFFFFFFFF) >>> 0, data.size, usize, data);
-    };
+  // Every push appends its local part and central record together, so members may finish in any order;
+  // inflight only guards against finalising the archive while a deflate/stream member is still open.
+  function openStream(nameOrPath, { deflate = false } = {}) {
+    const useDeflate = deflate && hasCompression();
+    let crc = 0xFFFFFFFF, usize = 0, done = false;
+    const stored = [];
+    let w = null, out = null;
+    if (useDeflate) {
+      const cs = new CompressionStream('deflate-raw');
+      w = cs.writable.getWriter();
+      out = new Response(cs.readable).blob(); // drains concurrently so writes never stall
+    }
     inflight++;
-    pending = pending.then(run).finally(() => { inflight--; });
-    return pending;
+    return {
+      async write(chunk) {
+        if (done) throw new Error('zip: stream already closed');
+        crc = crcUpdate(crc, chunk); usize += chunk.length;
+        if (useDeflate) { await w.ready; await w.write(chunk); }
+        else stored.push(new Blob([chunk]));
+      },
+      async close() {
+        if (done) return;
+        done = true;
+        try {
+          let data;
+          if (useDeflate) { await w.close(); data = await out; } else data = new Blob(stored);
+          push(nameOrPath, useDeflate ? 8 : 0, (crc ^ 0xFFFFFFFF) >>> 0, data.size, usize, data);
+        } finally { inflight--; }
+      }
+    };
+  }
+
+  async function addChunks(nameOrPath, chunks, opts) {
+    const st = openStream(nameOrPath, opts);
+    for (const c of chunks) await st.write(c);
+    await st.close();
   }
 
   return {
@@ -54,20 +78,18 @@ export function createZipWriter({ blobParts = false } = {}) {
     // returns a Promise that must be awaited before chunks()/toBlob().
     add(nameOrPath, rawBytes, opts = {}) {
       const bytes = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes || 0);
-      if (opts.deflate && hasCompression()) return addDeflated(nameOrPath, [bytes]);
-      if (inflight) throw new Error('zip: await the pending deflate add first');
-      const crc = crc32(bytes);
-      push(nameOrPath, 0, crc, bytes.length, bytes.length, bytes);
+      if (opts.deflate && hasCompression()) return addChunks(nameOrPath, [bytes], opts);
+      push(nameOrPath, 0, crc32(bytes), bytes.length, bytes.length, bytes);
     },
     // A file built from many chunks (e.g. NDJSON) without concatenating them into one buffer.
     addParts(nameOrPath, chunks, opts = {}) {
-      if (opts.deflate && hasCompression()) return addDeflated(nameOrPath, chunks);
-      if (inflight) throw new Error('zip: await the pending deflate add first');
-      let crc = 0xFFFFFFFF, size = 0;
-      for (const c of chunks) { crc = crcUpdate(crc, c); size += c.length; }
-      push(nameOrPath, 0, (crc ^ 0xFFFFFFFF) >>> 0, size, size, new Blob(chunks));
+      return addChunks(nameOrPath, chunks, opts);
     },
+    // Incremental member: write(Uint8Array) as data is produced, then close(). With deflate the input is
+    // compressed on the fly, so the uncompressed text never has to exist in memory all at once.
+    openStream,
     chunks() {
+      if (inflight) throw new Error('zip: a member is still being written; await it first');
       const cdSize = central.reduce((a, p) => a + p.length, 0), end = new DataView(new ArrayBuffer(22));
       end.setUint32(0, 0x06054b50, true); end.setUint16(8, count, true); end.setUint16(10, count, true); end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
       return [...parts, ...central, new Uint8Array(end.buffer)];
@@ -105,6 +127,8 @@ export function zipBlob(files) {
 function unsafeName(n) {
   return n.startsWith('/') || n.startsWith('\\') || /^[a-zA-Z]:/.test(n) || n.split(/[\\/]/).includes('..');
 }
+
+const STREAM_SLICE = 1 << 20;
 
 // source: Uint8Array | ArrayBuffer | Blob/File. Only the central directory is read eagerly.
 export async function readZip(source) {
@@ -169,11 +193,55 @@ export async function readZip(source) {
     if (crc32(out) !== e.crc) throw new Error(`ZIP rusak: CRC ${name} tidak cocok`);
     return out;
   }
+  // Async iterable of decompressed chunks, reading the archive STREAM_SLICE bytes at a time. Size and CRC are
+  // verified at the end, so a consumer must treat data as provisional until iteration completes without error.
+  async function* stream(name) {
+    const e = info(name);
+    const lh = await range(e.lho, 30);
+    const lv = new DataView(lh.buffer, lh.byteOffset, 30);
+    if (lv.getUint32(0, true) !== 0x04034b50) throw new Error(`ZIP rusak: local header ${name}`);
+    const dataOff = e.lho + 30 + lv.getUint16(26, true) + lv.getUint16(28, true);
+    if (dataOff + e.csize > total) throw new Error('ZIP rusak: data di luar batas berkas');
+    async function* raw() {
+      for (let o = 0; o < e.csize; o += STREAM_SLICE) {
+        const c = await range(dataOff + o, Math.min(STREAM_SLICE, e.csize - o));
+        yield isBlob ? c : c.slice();
+      }
+    }
+    let crc = 0xFFFFFFFF, n = 0;
+    if (e.method === 0) {
+      for await (const c of raw()) { crc = crcUpdate(crc, c); n += c.length; yield c; }
+    } else if (e.method === 8) {
+      if (typeof DecompressionStream === 'undefined') throw new Error('Browser tidak mendukung DecompressionStream');
+      const ds = new DecompressionStream('deflate-raw');
+      const w = ds.writable.getWriter(), rd = ds.readable.getReader();
+      const pump = (async () => {
+        try { for await (const c of raw()) { await w.ready; await w.write(c); } await w.close(); }
+        catch (err) { await w.abort(err).catch(() => {}); }
+      })();
+      try {
+        for (;;) {
+          let r;
+          try { r = await rd.read(); } catch { throw new Error(`ZIP rusak: DEFLATE tidak valid pada ${name}`); }
+          if (r.done) break;
+          crc = crcUpdate(crc, r.value); n += r.value.length;
+          yield r.value;
+        }
+      } finally {
+        rd.cancel().catch(() => {});
+        await pump;
+      }
+    } else throw new Error(`Metode kompresi ZIP ${e.method} tidak didukung (${name})`);
+    if (n !== e.usize) throw new Error(`ZIP rusak: ukuran ${name} tidak cocok`);
+    if (((crc ^ 0xFFFFFFFF) >>> 0) !== e.crc) throw new Error(`ZIP rusak: CRC ${name} tidak cocok`);
+  }
+
   return {
     names: [...map.keys()],
     has: name => map.has(name),
     size: name => info(name).usize,
     read,
+    stream,
     readText: async name => utf8.decode(await read(name))
   };
 }
