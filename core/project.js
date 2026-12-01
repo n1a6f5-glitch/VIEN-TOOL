@@ -232,6 +232,29 @@ async function commitWithProject(store, p, ops) {
   getCache(store, p.id).proj = p;
 }
 
+// ── Undo history (schema v3 `history` table) ─────────────
+const HISTORY_MAX = 20;
+const undoItem = e => ({ id: e.id, tgt: e.tgt, tgtName: e.tgtName, status: e.status, note: e.note });
+const byNewest = (a, b) => b.ts - a.ts;
+
+// Ops that push one history item and drop the oldest beyond HISTORY_MAX; callers put them in the same batch as the
+// entry changes so an undo step can never exist without its change (or the other way round).
+async function historyOps(store, pid, { kind, label, items }) {
+  const rows = (await store.where('history', 'pid', pid)).sort(byNewest);
+  // Strictly increasing ts keeps the stack order exact even for operations within the same millisecond.
+  const ts = Math.max(Date.now(), rows.length ? rows[0].ts + 1 : 0);
+  const ops = [{ op: 'put', table: 'history', rec: { id: uid(), pid, ts, kind, label, items } }];
+  for (const old of rows.slice(HISTORY_MAX - 1)) ops.push({ op: 'delete', table: 'history', id: old.id });
+  return ops;
+}
+
+async function newestHistory(store, pid) {
+  const rows = (await store.where('history', 'pid', pid)).sort(byNewest);
+  return rows[0] || null;
+}
+
+const clip = (s, n = 30) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+
 // Full recount & lazy v1->v2 migration: splits inline file.bytes/tagStore into `blobs` table and rebuilds cached counters.
 export async function recount(store, pid) {
   invalidateCache(store, pid);
@@ -717,8 +740,12 @@ export async function setTranslation(store, id, { tgt, tgtName, status, autoFix 
   if (status) e.status = status;
   else if (tgt !== undefined) e.status = e.tgt.trim() ? (e.status === 'done' ? 'done' : 'draft') : 'todo';
   if (e.tgt && !checkTags(e.src, e.tgt)) { e.status = 'flag'; e.note = 'tag <T#> tidak cocok'; } else if (e.status === 'flag' && checkTags(e.src, e.tgt)) { e.status = 'draft'; delete e.note; }
-  // srcWas marks a translation carried over a changed source; marking it done means it was reviewed.
-  if (e.status === 'done') delete e.srcWas;
+  // srcWas (and its re-import note) mark a translation carried over a changed source; marking it done means it was
+  // reviewed. Only that exact note goes: anything else in `note` was written by a person.
+  if (e.status === 'done') {
+    delete e.srcWas;
+    if (e.note === NOTE_SIMILAR) delete e.note;
+  }
   if (e.status === oldStatus) {
     await store.put('entries', e);
     return e;
@@ -832,7 +859,7 @@ export async function exportQcBatch(store, pid, { fid, folder, fids, from = 1, c
 
 // Apply a translated batch (any supported format). Matches by global id. Returns counts + problem lists.
 export async function applyBatch(store, pid, text, { autofix = true } = {}) {
-  const p = await ensureMigrated(store, pid);
+  const pc = await ensureMigrated(store, pid), p = draftProject(pc);
   const pr = parseBatchUnified(stripPromptHeader(text), true);
   const all = new Map((await store.where('entries', 'pid', pid)).map(e => [e.gid, e]));
   const res = { applied: 0, flagged: 0, fixed: 0, unknown: [], unreadable: pr.unreadable || [] }, upd = [], snap = new Map();
@@ -841,7 +868,7 @@ export async function applyBatch(store, pid, text, { autofix = true } = {}) {
     const e = all.get(parseInt(x.idx, 10));
     if (!e) { res.unknown.push(x.idx); continue; }
     const prevSt = e.status;
-    if (!snap.has(e.id)) snap.set(e.id, { id: e.id, tgt: e.tgt, tgtName: e.tgtName, status: e.status, note: e.note });
+    if (!snap.has(e.id)) snap.set(e.id, undoItem(e));
     e.tgt = fixTagSpacing(x.text || '');
     if (autofix && e.tgt.trim()) { const f = fixTags(e.src, e.tgt); if (f !== e.tgt.trim()) res.fixed++; e.tgt = f; }
     e.tgtName = isNarrationSpeaker(x.name) || isChoiceSpeaker(x.name) || x.name === 'Dialog' || x.name === e.name ? '' : x.name;
@@ -855,24 +882,39 @@ export async function applyBatch(store, pid, text, { autofix = true } = {}) {
     }
     res.applied++; upd.push(e);
   }
-  await putEntriesChunked(store, upd);
-  if (fDeltas.size) {
-    const fUpd = [];
-    for (const [fid, changes] of fDeltas) {
-      const f = await store.get('files', fid);
-      if (f && f.stats) {
-        for (const [o, n] of changes) applyStatDelta(f.stats, o, n);
-        fUpd.push(f);
-      }
-    }
-    if (fUpd.length) {
-      await store.putMany('files', fUpd);
-      getCache(store, pid).files = null;
+  if (!upd.length) {
+    if (pc) await touch(store, pc);
+    res.canUndo = false;
+    return res;
+  }
+  // A line repeated in the batch is one entry; write it once (its last state) and keep its first snapshot.
+  const uniq = [...new Map(upd.map(e => [e.id, e])).values()];
+  const items = [...snap.values()];
+  const ops = [{ op: 'putMany', table: 'entries', recs: uniq }, ...await fileStatOps(store, fDeltas)];
+  ops.push(...await historyOps(store, pid, { kind: 'batch', label: `Apply batch (${items.length} baris)`, items }));
+  await commitEntryOps(store, p, pid, ops);
+  res.canUndo = true;
+  return res;
+}
+
+// Applies per-file status changes ([old, new] pairs) to fresh file records and returns the put op, if any.
+async function fileStatOps(store, fDeltas) {
+  const fUpd = [];
+  for (const [fid, changes] of fDeltas) {
+    const f = await store.get('files', fid);
+    if (f && f.stats) {
+      for (const [o, n] of changes) applyStatDelta(f.stats, o, n);
+      fUpd.push(f);
     }
   }
-  if (p) { if (upd.length) p.lastUndo = { ts: Date.now(), items: [...snap.values()] }; await touch(store, p); }
-  res.canUndo = !!upd.length;
-  return res;
+  return fUpd.length ? [{ op: 'putMany', table: 'files', recs: fUpd }] : [];
+}
+
+// Commits entry/file/history ops with the project record (if any) in one batch, then drops the stale files cache.
+async function commitEntryOps(store, p, pid, ops) {
+  if (p) await commitWithProject(store, p, ops);
+  else await store.batch(ops);
+  if (ops.some(o => o.table === 'files')) getCache(store, pid).files = null;
 }
 
 // Output-time quote conversion:
@@ -1183,12 +1225,13 @@ export async function qcRun(store, pid, { fid, folder, fids, maxLen = 0, onProgr
 export async function qcFixTags(store, pid, ids) {
   const p = draftProject(await ensureMigrated(store, pid));
   const idSet = ids ? new Set(ids) : null;
-  const es = (await listEntries(store, pid)).filter(e => e.tgt && e.tgt.trim() && (!idSet || idSet.has(e.id))), upd = [];
+  const es = (await listEntries(store, pid)).filter(e => e.tgt && e.tgt.trim() && (!idSet || idSet.has(e.id))), upd = [], items = [];
   const fDeltas = new Map();
   for (const e of es) {
     const f = fixTags(e.src, e.tgt);
     if (f !== e.tgt) {
       const prevSt = e.status;
+      items.push(undoItem(e));
       e.tgt = f;
       if (e.status === 'flag' && checkTags(e.src, e.tgt)) { e.status = 'draft'; delete e.note; }
       if (prevSt !== e.status) {
@@ -1200,19 +1243,9 @@ export async function qcFixTags(store, pid, ids) {
     }
   }
   if (!upd.length) return 0;
-  const fUpd = [];
-  for (const [fid, changes] of fDeltas) {
-    const f = await store.get('files', fid);
-    if (f && f.stats) {
-      for (const [o, n] of changes) applyStatDelta(f.stats, o, n);
-      fUpd.push(f);
-    }
-  }
-  const ops = [{ op: 'putMany', table: 'entries', recs: upd }];
-  if (fUpd.length) ops.push({ op: 'putMany', table: 'files', recs: fUpd });
-  if (p) await commitWithProject(store, p, ops);
-  else await store.batch(ops);
-  if (fUpd.length) getCache(store, pid).files = null;
+  const ops = [{ op: 'putMany', table: 'entries', recs: upd }, ...await fileStatOps(store, fDeltas)];
+  ops.push(...await historyOps(store, pid, { kind: 'fixtags', label: `Fix tags (${upd.length} baris)`, items }));
+  await commitEntryOps(store, p, pid, ops);
   return upd.length;
 }
 
@@ -1283,11 +1316,25 @@ export async function reapplyGlossary(store, pid) {
 }
 
 // ── Undo / export ───────────────────────────────────────
+// Newest first, without the per-entry `items` (they can be large); `count` is how many lines the step touched.
+export async function listHistory(store, pid) {
+  await ensureMigrated(store, pid);
+  return (await store.where('history', 'pid', pid)).sort(byNewest).map(({ items, ...h }) => ({ ...h, count: (items || []).length }));
+}
+
+export async function canUndo(store, pid) {
+  await ensureMigrated(store, pid);
+  const h = await newestHistory(store, pid);
+  return h ? { id: h.id, label: h.label, count: (h.items || []).length } : null;
+}
+
+// Undoes the newest history item only (a stack). Entries removed since are skipped. Returns the restored line count.
 export async function undoApply(store, pid) {
-  const p = await ensureMigrated(store, pid); if (!p || !p.lastUndo) return 0;
+  const p = draftProject(await ensureMigrated(store, pid)); if (!p) return 0;
+  const h = await newestHistory(store, pid); if (!h) return 0;
   const cur = new Map((await store.where('entries', 'pid', pid)).map(e => [e.id, e])), upd = [];
   const fDeltas = new Map();
-  for (const o of p.lastUndo.items) {
+  for (const o of h.items || []) {
     const e = cur.get(o.id); if (!e) continue;
     const prevSt = e.status;
     e.tgt = o.tgt; e.tgtName = o.tgtName; e.status = o.status;
@@ -1299,22 +1346,10 @@ export async function undoApply(store, pid) {
     }
     upd.push(e);
   }
-  await putEntriesChunked(store, upd);
-  if (fDeltas.size) {
-    const fUpd = [];
-    for (const [fid, changes] of fDeltas) {
-      const f = await store.get('files', fid);
-      if (f && f.stats) {
-        for (const [o, n] of changes) applyStatDelta(f.stats, o, n);
-        fUpd.push(f);
-      }
-    }
-    if (fUpd.length) {
-      await store.putMany('files', fUpd);
-      getCache(store, pid).files = null;
-    }
-  }
-  const n = upd.length; delete p.lastUndo; await touch(store, p); return n;
+  const ops = [...(upd.length ? [{ op: 'putMany', table: 'entries', recs: upd }] : []), ...await fileStatOps(store, fDeltas)];
+  ops.push({ op: 'delete', table: 'history', id: h.id });
+  await commitEntryOps(store, p, pid, ops);
+  return upd.length;
 }
 
 // Full translation export in batch format with the translated text (handy for sharing / re-importing via Batch → Terapkan).
@@ -1405,7 +1440,7 @@ export async function replaceInTranslations(store, pid, {
   if (!re) return { replacedEntries: 0, occurrences: 0, canUndo: false };
   // listEntries reads fids: [] as "no filter"; an empty scope must not rewrite the whole project.
   if (Array.isArray(fids) && fids.length === 0) return { replacedEntries: 0, occurrences: 0, canUndo: false };
-  const p = await ensureMigrated(store, pid);
+  const p = draftProject(await ensureMigrated(store, pid));
   const es = await listEntries(store, pid, { fid, folder, fids });
   const exSet = excludeIds ? new Set(excludeIds) : null;
   const upd = [], snap = [];
@@ -1420,7 +1455,7 @@ export async function replaceInTranslations(store, pid, {
       if (!curSpk) continue;
       const r = replaceSafeSegments(curSpk, re, replaceText, { preserveCase });
       if (!r.count || r.out === curSpk) continue;
-      snap.push({ id: e.id, tgt: e.tgt, tgtName: e.tgtName, status: e.status, note: e.note });
+      snap.push(undoItem(e));
       occurrences += r.count;
       e.tgtName = r.out;
       upd.push(e);
@@ -1428,18 +1463,16 @@ export async function replaceInTranslations(store, pid, {
       if (!e.tgt || !e.tgt.trim()) continue;
       const r = replaceSafeSegments(e.tgt, re, replaceText, { preserveCase });
       if (!r.count || r.out === e.tgt) continue;
-      snap.push({ id: e.id, tgt: e.tgt, tgtName: e.tgtName, status: e.status, note: e.note });
+      snap.push(undoItem(e));
       occurrences += r.count;
       e.tgt = r.out;
       upd.push(e);
     }
   }
   if (upd.length) {
-    await putEntriesChunked(store, upd);
-    if (p) {
-      p.lastUndo = { ts: Date.now(), items: snap };
-      await touch(store, p);
-    }
+    const label = `Ganti '${clip(findText)}' → '${clip(replaceText)}' (${upd.length} baris)`;
+    const ops = [{ op: 'putMany', table: 'entries', recs: upd }, ...await historyOps(store, pid, { kind: 'replace', label, items: snap })];
+    await commitEntryOps(store, p, pid, ops);
   }
   return { replacedEntries: upd.length, occurrences, canUndo: upd.length > 0 };
 }
@@ -1453,17 +1486,24 @@ export async function renameSpeakerGlobally(store, pid, rawName, translatedName)
   if (cleanTgt) p.glossary[rawName] = cleanTgt;
   else delete p.glossary[rawName];
   const all = await store.where("entries", "pid", pid);
-  const upd = [];
+  const upd = [], items = [];
   for (const e of all) {
     if (e.name === rawName || (cleanTgt && e.name === cleanTgt)) {
       if (e.tgtName !== cleanTgt) {
+        items.push(undoItem(e));
         e.tgtName = cleanTgt;
         upd.push(e);
       }
     }
   }
   // Glossary and speaker names land together; reapplyGlossary then reads the committed glossary.
-  await commitWithProject(store, p, upd.length ? [{ op: 'putMany', table: 'entries', recs: upd }] : []);
+  // The undo step restores the entries' speaker names only; the glossary keeps the new name.
+  const ops = [];
+  if (upd.length) {
+    const label = `Nama pembicara '${clip(rawName)}' → '${clip(cleanTgt)}' (${upd.length} baris)`;
+    ops.push({ op: 'putMany', table: 'entries', recs: upd }, ...await historyOps(store, pid, { kind: 'speaker', label, items }));
+  }
+  await commitWithProject(store, p, ops);
   await reapplyGlossary(store, pid);
   return upd.length;
 }

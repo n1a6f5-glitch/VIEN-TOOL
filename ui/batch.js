@@ -129,7 +129,7 @@ export async function renderTranslate(v) {
 
   // Subtab: AI Batch
   let curBatch = null;
-  let undoAvail = !!(ctx.proj && ctx.proj.lastUndo && ctx.proj.lastUndo.items && ctx.proj.lastUndo.items.length);
+  let undoInfo = await P.canUndo(ctx.store, p.id);
   const scopeSel = buildScopeSelect(files, () => { S.batchFrom = null; render(); });
   const fids = resolveScopeFids(files);
   const firstEntry = files.length ? await P.firstEntry(ctx.store, p.id, { fids, status: S.batchStatus || undefined }) : null;
@@ -194,19 +194,27 @@ export async function renderTranslate(v) {
     onclick: () => openPromptModal(p, S.lang, () => render())
   }, (p.settings && p.settings.useCustomPrompt) ? 'Edit Prompt (Custom)' : 'Edit Prompt');
 
+  const undoLabel = () => (undoInfo ? `Urungkan: ${undoInfo.label}` : 'Undo');
   const undoBtn = h('button', {
-    class: 'btn sm', disabled: !undoAvail,
-    onclick: () => withBusy(undoBtn, 'Undoing...', async () => {
-      const n = await P.undoApply(ctx.store, p.id);
-      markQcDirty();
-      ctx.proj = await P.ensureMigrated(ctx.store, p.id);
-      undoAvail = !!(ctx.proj && ctx.proj.lastUndo && ctx.proj.lastUndo.items && ctx.proj.lastUndo.items.length);
-      undoBtn.disabled = !undoAvail;
-      logOut(`Undo: ${n} baris dikembalikan.`);
-      toast(`${n} baris dikembalikan`);
-      await renderNav();
-    })
-  }, 'Undo');
+    class: 'btn sm', disabled: !undoInfo,
+    onclick: async () => {
+      await withBusy(undoBtn, 'Undoing...', async () => {
+        const n = await P.undoApply(ctx.store, p.id);
+        markQcDirty();
+        ctx.proj = await P.ensureMigrated(ctx.store, p.id);
+        logOut(`Undo: ${n} baris dikembalikan.`);
+        toast(`${n} baris dikembalikan`);
+        await renderNav();
+      });
+      // After withBusy: it restores the text and enabled state it saw when it started.
+      await refreshUndo();
+    }
+  }, undoLabel());
+  async function refreshUndo() {
+    undoInfo = await P.canUndo(ctx.store, p.id);
+    undoBtn.textContent = undoLabel();
+    undoBtn.disabled = !undoInfo;
+  }
 
   async function runApply(txt, btn) {
     const trimmed = String(txt || '').trim();
@@ -215,8 +223,7 @@ export async function renderTranslate(v) {
       const r = await P.applyBatch(ctx.store, p.id, trimmed);
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, p.id);
-      undoAvail = !!(ctx.proj && ctx.proj.lastUndo && ctx.proj.lastUndo.items && ctx.proj.lastUndo.items.length);
-      undoBtn.disabled = !undoAvail;
+      await refreshUndo();
       if (r.applied) inBox.value = '';
       const msg = `Applied ${r.applied}` + (r.fixed ? `, ${r.fixed} auto-fixed` : '') + (r.flagged ? `, ${r.flagged} flagged` : '') + (r.unreadable.length ? `, ${r.unreadable.length} unreadable` : '');
       logOut(msg + '.');

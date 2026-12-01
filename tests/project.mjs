@@ -578,9 +578,15 @@ for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', 
     assert.deepEqual([r.report.kept, r.report.flagged, r.report.orphaned, r.report.added, r.report.removed], [2, 1, 1, 1, 1]);
     assert.deepEqual(r.report.samples.orphaned, [{ idx: es[3].idx, src: '「そうですね、散歩しましょう」', tgt: RE_TL[3] }]);
     await countersMatch(st, p.id, 'similar + orphan');
-    // Reviewing the carried translation clears its srcWas.
+    // Reviewing the carried translation clears its srcWas and the re-import note, but no other note.
     await P.setTranslation(st, sim.id, { status: 'done' });
-    assert.equal((await st.get('entries', sim.id)).srcWas, undefined);
+    const reviewed = await st.get('entries', sim.id);
+    assert.equal(reviewed.srcWas, undefined);
+    assert.equal(reviewed.note, undefined);
+    const manual = m['「今日はいい天気ですね」'];
+    assert.equal(manual.note, 'cek nama');
+    await P.setTranslation(st, manual.id, { status: 'done' });
+    assert.deepEqual([(await st.get('entries', manual.id)).status, (await st.get('entries', manual.id)).note], ['done', 'cek nama']);
     await countersMatch(st, p.id, 'review similar');
   });
 
@@ -679,5 +685,107 @@ await t('folder import and re-parse report re-import counts', async () => {
   const rp = await P.reparseStoredFiles(st, pr.id);
   assert.deepEqual([rp.reimport.kept, rp.reimport.orphaned, rp.reimport.flagged], [4, 0, 0]);
 });
+
+// — F1-E: stacked undo history in its own table —
+const KS_TAG = 'ふふ[heart]ですね[p]\r\n\r\n「やあ」[p]\r\n';
+const undoRows = async (st, pid) => (await P.listEntries(st, pid)).map(e => [e.id, e.tgt, e.tgtName, e.status, e.note ?? null]);
+let histSeq = 0;
+for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', () => createIdbStore('vien-history-' + (++histSeq))]]) {
+  await t(`${label}: undo is a stack — batch, replace, fix tags and speaker rename undo one by one`, async () => {
+    const st = mk(), p = await P.createProject(st, 'Stack');
+    await P.addFile(st, p.id, 'a.ks', enc(KS_TAG));
+    await P.addFile(st, p.id, 'b.txt', enc(TXT));
+    const es = await P.listEntries(st, p.id);
+    await P.setTranslation(st, es[0].id, { tgt: 'tanpa tag' }); // flag, for qcFixTags
+    assert.equal(await P.canUndo(st, p.id), null);
+    const states = [await undoRows(st, p.id)];
+    const b = await P.exportBatch(st, p.id, { count: 99 });
+    assert.ok((await P.applyBatch(st, p.id, b.text.replace(/\] /g, '] ~'))).canUndo);
+    states.push(await undoRows(st, p.id));
+    const rr = await P.replaceInTranslations(st, p.id, { findText: '~', replaceText: '#' });
+    assert.ok(rr.canUndo && rr.replacedEntries > 0);
+    states.push(await undoRows(st, p.id));
+    assert.equal(await P.qcFixTags(st, p.id, [es[0].id]), 1);
+    states.push(await undoRows(st, p.id));
+    assert.ok(await P.renameSpeakerGlobally(st, p.id, '花子', 'Hanako') > 0);
+    states.push(await undoRows(st, p.id));
+    for (let i = 1; i < states.length; i++) assert.notDeepEqual(states[i], states[i - 1], 'step ' + i + ' changed something');
+
+    const hist = await P.listHistory(st, p.id);
+    assert.deepEqual(hist.map(h => h.kind), ['speaker', 'fixtags', 'replace', 'batch']);
+    assert.ok(hist.every(h => !('items' in h) && h.pid === p.id && typeof h.ts === 'number' && h.count > 0));
+    assert.deepEqual(hist.map(h => h.label), [
+      "Nama pembicara '花子' → 'Hanako' (1 baris)",
+      'Fix tags (1 baris)',
+      `Ganti '~' → '#' (${rr.replacedEntries} baris)`,
+      `Apply batch (${b.count} baris)`
+    ]);
+    assert.deepEqual(await P.canUndo(st, p.id), { id: hist[0].id, label: hist[0].label, count: hist[0].count });
+    await countersMatch(st, p.id, 'four undoable operations');
+
+    for (let i = states.length - 2; i >= 0; i--) {
+      assert.ok(await P.undoApply(st, p.id) > 0);
+      assert.deepEqual(await undoRows(st, p.id), states[i], 'state after undo back to step ' + i);
+      await countersMatch(st, p.id, 'undo to step ' + i);
+    }
+    assert.equal(await P.undoApply(st, p.id), 0);
+    assert.equal(await P.canUndo(st, p.id), null);
+    assert.equal((await st.where('history', 'pid', p.id)).length, 0);
+    assert.equal((await st.get('projects', p.id)).lastUndo, undefined);
+  });
+
+  await t(`${label}: history keeps the 20 newest items per project`, async () => {
+    const st = mk(), p = await P.createProject(st, 'Limit'), other = await P.createProject(st, 'Other');
+    await P.addFile(st, p.id, 'b.txt', enc(TXT));
+    await P.addFile(st, other.id, 'b.txt', enc(TXT));
+    for (const pid of [p.id, other.id]) for (const e of await P.listEntries(st, pid)) await P.setTranslation(st, e.id, { tgt: 'a' });
+    await P.replaceInTranslations(st, other.id, { findText: 'a', replaceText: 'z' });
+    for (let i = 0; i < 22; i++) {
+      const [from, to] = i % 2 ? ['b', 'a'] : ['a', 'b'];
+      assert.equal((await P.replaceInTranslations(st, p.id, { findText: from, replaceText: to })).replacedEntries, 2);
+    }
+    const hist = await P.listHistory(st, p.id);
+    assert.equal(hist.length, 20);
+    assert.equal((await st.where('history', 'pid', p.id)).length, 20);
+    assert.equal(hist[0].label, "Ganti 'b' → 'a' (2 baris)");
+    assert.ok(hist.every((h, i) => i === 0 || h.ts < hist[i - 1].ts), 'newest first, strictly ordered');
+    assert.equal((await P.listHistory(st, other.id)).length, 1, 'other project untouched by the trim');
+    for (let i = 0; i < 20; i++) assert.equal(await P.undoApply(st, p.id), 2);
+    assert.equal(await P.undoApply(st, p.id), 0);
+    // 22 alternating replaces minus 20 undone leaves the first two: a→b→a.
+    assert.ok((await P.listEntries(st, p.id)).every(e => e.tgt === 'a'));
+    assert.ok((await P.listEntries(st, other.id)).every(e => e.tgt === 'z'));
+    await countersMatch(st, p.id, 'limit');
+  });
+
+  await t(`${label}: a failed batch leaves no history item without its entry changes (and vice versa)`, async () => {
+    const st = mk(), p = await P.createProject(st, 'AtomicUndo');
+    await P.addFile(st, p.id, 'a.ks', enc(KS_TAG));
+    await P.addFile(st, p.id, 'b.txt', enc(TXT));
+    const es = await P.listEntries(st, p.id);
+    await P.setTranslation(st, es[0].id, { tgt: 'tanpa tag' });
+    await P.setTranslation(st, es[2].id, { tgt: 'Halo', status: 'done' });
+    await P.replaceInTranslations(st, p.id, { findText: 'Halo', replaceText: 'Hai' }); // something to undo
+    const bad = { ...st, batch: async () => { throw new Error('injected batch failure'); } };
+    const statsBefore = await P.stats(bad, p.id);
+    const before = await snapAll(st);
+    const b = await P.exportBatch(st, p.id, { count: 99 });
+    const attempts = [
+      ['applyBatch', () => P.applyBatch(bad, p.id, b.text.replace(/\] /g, '] ~'))],
+      ['replaceInTranslations', () => P.replaceInTranslations(bad, p.id, { findText: 'Hai', replaceText: 'Yo' })],
+      ['qcFixTags', () => P.qcFixTags(bad, p.id, [es[0].id])],
+      ['renameSpeakerGlobally', () => P.renameSpeakerGlobally(bad, p.id, '花子', 'Hanako')],
+      ['undoApply', () => P.undoApply(bad, p.id)]
+    ];
+    for (const [what, run] of attempts) {
+      await assert.rejects(run, /injected batch failure/, what);
+      assert.equal(await snapAll(st), before, 'tables unchanged after failed ' + what);
+      assert.deepEqual(await P.stats(bad, p.id), statsBefore, 'cached stats unchanged after failed ' + what);
+    }
+    assert.equal(await P.undoApply(st, p.id), 1);
+    assert.equal((await st.get('entries', es[2].id)).tgt, 'Halo');
+    await countersMatch(st, p.id, 'undo after failures');
+  });
+}
 
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

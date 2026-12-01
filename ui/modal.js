@@ -266,8 +266,16 @@ export function openFindReplaceModal(files) {
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
       result.textContent = `Restored ${n} lines.`;
       await preview();
-    } catch (err) { toastError('Undo failed', err); } finally { busy = false; }
+    } catch (err) { toastError('Undo failed', err); } finally { busy = false; await refreshUndo(); }
   } }, 'Undo');
+  // The stack is shared with Apply batch / Fix tags / speaker rename, so the label says what will be undone.
+  const refreshUndo = async () => {
+    const info = await P.canUndo(ctx.store, ctx.proj.id).catch(() => null);
+    if (closed) return;
+    undoBtn.textContent = info ? `Urungkan: ${info.label}` : 'Undo';
+    undoBtn.disabled = !info;
+  };
+  refreshUndo();
 
   const replaceBtn = h('button', { class: 'btn primary', 'data-testid': 'fr-apply', onclick: async () => {
     if (busy) return;
@@ -281,9 +289,8 @@ export function openFindReplaceModal(files) {
       if (r.replacedEntries) { changed = true; markQcDirty(); }
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
       result.textContent = `Replaced ${r.occurrences} occurrences in ${r.replacedEntries} lines.`;
-      undoBtn.disabled = !r.canUndo;
       await preview();
-    } catch (err) { toastError('Replace failed', err); } finally { busy = false; replaceBtn.disabled = false; }
+    } catch (err) { toastError('Replace failed', err); } finally { busy = false; replaceBtn.disabled = false; await refreshUndo(); }
   } }, 'Replace All');
 
   const bg = h('div', {
