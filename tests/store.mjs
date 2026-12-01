@@ -180,6 +180,22 @@ for (const [label, make] of ADAPTERS) {
     ]), /unknown table/);
     assert.deepEqual(await snapshot(st), before);
   });
+
+  // IndexedDB can only deleteWhere through an index; the memory store must refuse the same input
+  // or memory-only tests would pass on code that fails in the browser.
+  await t(`[${label}] batch: deleteWhere on a non-index field rejects without side effects`, async () => {
+    const st = make();
+    await seed(st);
+    const before = await snapshot(st);
+    await assert.rejects(st.batch([
+      { op: 'put', table: 'projects', rec: { id: 'p1', name: 'CHANGED' } },
+      { op: 'deleteWhere', table: 'entries', field: 'status', value: 'todo' }
+    ]), /not an index/);
+    await assert.rejects(st.batch([
+      { op: 'deleteWhere', table: 'projects', field: 'pid', value: 'p1' }
+    ]), /not an index/);
+    assert.deepEqual(await snapshot(st), before);
+  });
 }
 
 console.log(`store tests: ${pass} passed, ${fail} failed`);

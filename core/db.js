@@ -39,6 +39,10 @@ function batchTables(ops) {
   for (const o of ops) {
     if (!o || !BATCH_OPS.has(o.op)) throw new TypeError('batch: unknown op ' + JSON.stringify(o && o.op));
     if (!Object.prototype.hasOwnProperty.call(TABLES, o.table)) throw new TypeError('batch: unknown table ' + JSON.stringify(o.table));
+    // IndexedDB can only find the rows through an index; enforce it here so both adapters agree.
+    if (o.op === 'deleteWhere' && !TABLES[o.table].includes(o.field)) {
+      throw new TypeError('batch: field ' + JSON.stringify(o.field) + ' is not an index of ' + o.table);
+    }
     tables.add(o.table);
   }
   return [...tables];
