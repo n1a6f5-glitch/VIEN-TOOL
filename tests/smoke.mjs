@@ -92,6 +92,8 @@ async function run(viewport) {
     ck(`${tag} second card marked done`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-done')).textContent()) === 'Reopen');
 
     await pg.click(tid('ws-open'));
+    await pg.waitForFunction(() => /^Penyimpanan: [\d.]+ MB dari [\d.]+ MB \(persist: (ya|tidak)\)/.test((document.querySelector('[data-testid="ws-storage"]') || {}).textContent || ''), null, { timeout: 10000 });
+    ck(`${tag} workspace modal shows storage usage and persist state`, true);
     const [bk] = await Promise.all([
       pg.waitForEvent('download'),
       pg.click(`${tid('ws-row')}[data-ws-name="Tes"] ${tid('ws-backup')}`)
