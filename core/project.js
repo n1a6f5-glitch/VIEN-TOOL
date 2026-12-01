@@ -1276,6 +1276,8 @@ export async function replaceInTranslations(store, pid, {
 } = {}) {
   const re = buildFindRegex(findText, { regex, matchCase, exactMatch });
   if (!re) return { replacedEntries: 0, occurrences: 0, canUndo: false };
+  // listEntries reads fids: [] as "no filter"; an empty scope must not rewrite the whole project.
+  if (Array.isArray(fids) && fids.length === 0) return { replacedEntries: 0, occurrences: 0, canUndo: false };
   const p = await ensureMigrated(store, pid);
   const es = await listEntries(store, pid, { fid, folder, fids });
   const exSet = excludeIds ? new Set(excludeIds) : null;
