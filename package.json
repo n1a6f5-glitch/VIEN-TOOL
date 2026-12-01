@@ -8,6 +8,7 @@
     "contract": "node tests/ui-contract.mjs",
     "smoke": "node tests/smoke.mjs",
     "perf:backup": "node --expose-gc tests/perf-backup.mjs",
+    "perf:idb": "node tests/perf-idb.mjs",
     "gen:shell": "node scripts/gen-shell.mjs",
     "test": "node tests/ui-contract.mjs && node tests/golden.mjs && node tests/ks-ref.mjs && node tests/artemis-ref.mjs && node tests/psb-ref.mjs && node tests/store.mjs && node tests/migrate.mjs && node tests/match.mjs && node tests/project.mjs && node tests/workspace.mjs && node tests/backup.mjs && node tests/snapshot.mjs && node tests/sw-shell.mjs && node tests/zip.mjs && node tests/archive.mjs"
   },
