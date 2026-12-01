@@ -1,5 +1,6 @@
 // ui/modal.js – In-app modals: Confirm, Formats registry, Log inspector, Workspaces, Find & Replace.
 import * as P from '../core/project.js';
+import * as W from '../core/services/workspace.js';
 import { ARCHIVE_HANDLERS } from '../core/archives/index.js';
 import { formatLog } from '../core/log.js';
 import { h, toast, toastError, copyText, download } from './dom.js';
@@ -113,12 +114,12 @@ export async function openWorkspaceModal() {
 
   const newInp = h('input', { class: 'inp grow', placeholder: 'New workspace name...' });
   const restoreInp = h('input', {
-    type: 'file', accept: '.json,.gz,.kopipe', hidden: true,
+    type: 'file', accept: '.json,.gz,.kopipe,.vien', hidden: true,
     onchange: async () => {
       const f = restoreInp.files[0]; restoreInp.value = '';
       if (!f) return;
       try {
-        const res = await P.restoreProject(ctx.store, new Uint8Array(await f.arrayBuffer()));
+        const res = await W.restoreProject(ctx.store, new Uint8Array(await f.arrayBuffer()));
         ctx.proj = await P.ensureMigrated(ctx.store, res.project.id);
         toast(`Restored "${res.project.name}" (${res.entries} lines)`);
         close();
@@ -144,8 +145,8 @@ export async function openWorkspaceModal() {
           markQcDirty(); close(); await render();
         } }, 'Open') : null,
         h('button', { class: 'btn sm', onclick: async () => {
-          const bk = await P.backupProject(ctx.store, p.id);
-          download(bk.filename, bk.bytes, 'application/gzip');
+          const bk = await W.backupProject(ctx.store, p.id);
+          download(bk.filename, bk.bytes, bk.mime);
           toast(`Backed up ${bk.filename}`);
         } }, 'Backup'),
         list.length > 1 ? h('button', { class: 'btn sm danger', onclick: async () => {

@@ -6,7 +6,7 @@
   "scripts": {
     "lint": "eslint core",
     "contract": "node tests/ui-contract.mjs",
-    "test": "node tests/ui-contract.mjs && node tests/golden.mjs && node tests/ks-ref.mjs && node tests/artemis-ref.mjs && node tests/psb-ref.mjs && node tests/project.mjs && node tests/zip.mjs && node tests/archive.mjs"
+    "test": "node tests/ui-contract.mjs && node tests/golden.mjs && node tests/ks-ref.mjs && node tests/artemis-ref.mjs && node tests/psb-ref.mjs && node tests/project.mjs && node tests/workspace.mjs &&node tests/zip.mjs && node tests/archive.mjs"
   },
   "devDependencies": {
     "eslint": "^9.17.0"

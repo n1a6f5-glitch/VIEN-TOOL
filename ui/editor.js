@@ -65,7 +65,7 @@ export async function renderEditor(v) {
   const fixTagsBtn = h('button', {
     class: 'btn sm',
     onclick: () => withBusy(fixTagsBtn, 'Fixing...', async () => {
-      const n = await P.fixAllTags(ctx.store, p.id);
+      const n = await P.fixAllTags(ctx.store, p.id, { fids: fids || undefined });
       markQcDirty();
       logOut(`Auto-fixed <T#> tags on ${n} entries.`);
       toast(`Fixed tags on ${n} lines`);

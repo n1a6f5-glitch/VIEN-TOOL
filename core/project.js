@@ -1089,6 +1089,16 @@ export async function qcFixTags(store, pid, ids) {
   return upd.length;
 }
 
+// Scoped wrapper over qcFixTags for the "Fix All Tags" button; empty scope means the whole project.
+export async function fixAllTags(store, pid, { fid, fids, folder } = {}) {
+  // listEntries treats fids=[] as "no filter", so an empty folder scope must not fall through to every entry.
+  if (Array.isArray(fids) && !fids.length) return 0;
+  if (!fid && !fids && !folder) return qcFixTags(store, pid, null);
+  const ids = (await listEntries(store, pid, { fid, fids, folder })).map(e => e.id);
+  if (!ids.length) return 0;
+  return qcFixTags(store, pid, ids);
+}
+
 // ── Glossary / VNDB ─────────────────────────────────────
 export async function scanSpeakerNames(store, pid) {
   const freq = {};
