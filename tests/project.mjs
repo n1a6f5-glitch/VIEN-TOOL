@@ -1,6 +1,7 @@
 // End-to-end: import -> batch export -> "AI" translation -> apply -> repack -> re-import, for every engine, on the memory store.
+import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
-import { createMemoryStore, uid } from '../core/db.js';
+import { createMemoryStore, createIdbStore, uid } from '../core/db.js';
 import * as P from '../core/project.js';
 import { importScript } from '../core/engines/index.js';
 import * as B from '../core/backup.js';
@@ -413,5 +414,64 @@ await t('removeFile / removeAllFiles / deleteProject clear history, batches and 
   await P.deleteProject(st, other.id);
   for (const tb of ['history', 'batches', 'orphans']) assert.deepEqual(await ids(tb), [], tb);
 });
+
+// — F1-C: entries and their counters are written in one atomic store.batch —
+const ALL_TABLES = ['projects', 'files', 'blobs', 'entries', 'handles', 'history', 'batches', 'orphans'];
+const snapAll = async st => {
+  const out = {};
+  for (const tb of ALL_TABLES) out[tb] = (await st.all(tb)).sort((a, b) => (a.id < b.id ? -1 : 1)).map(r => (r.bytes ? { ...r, bytes: [...r.bytes] } : r));
+  return JSON.stringify(out);
+};
+const countersMatch = async (st, pid, label) => {
+  const cached = await P.stats(st, pid);
+  const fileSum = { total: 0, todo: 0, draft: 0, done: 0, flag: 0 };
+  for (const f of await P.listFiles(st, pid)) for (const k of Object.keys(fileSum)) fileSum[k] += f.stats[k] || 0;
+  const recounted = await P.recount(st, pid);
+  assert.deepEqual(cached, recounted, 'project stats vs recount after ' + label);
+  assert.deepEqual(fileSum, recounted, 'sum of file.stats vs recount after ' + label);
+};
+let atomicDbSeq = 0;
+for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', () => createIdbStore('vien-project-atomic-' + (++atomicDbSeq))]]) {
+  await t(`${label}: addFile/setTranslation/qcFixTags/renameSpeakerGlobally change nothing when the batch fails`, async () => {
+    const st = mk(), p = await P.createProject(st, 'Atomic');
+    await P.addFile(st, p.id, 'a.ks', enc('ふふ[heart]ですね[p]\r\n\r\n「やあ」[p]\r\n'));
+    await P.addFile(st, p.id, 'b.txt', enc(TXT));
+    const es = await P.listEntries(st, p.id);
+    await P.setTranslation(st, es[0].id, { tgt: 'tanpa tag' }); // flag: qcFixTags has a status change to make
+    assert.equal((await st.get('entries', es[0].id)).status, 'flag');
+
+    // A store whose batch always throws; its own meta cache is primed so a leaked in-memory change would show.
+    const bad = { ...st, batch: async () => { throw new Error('injected batch failure'); } };
+    const statsBefore = await P.stats(bad, p.id);
+    const filesBefore = JSON.stringify(await P.listFiles(bad, p.id));
+    const before = await snapAll(st);
+    const unchanged = async what => {
+      assert.equal(await snapAll(st), before, 'tables unchanged after failed ' + what);
+      assert.deepEqual(await P.stats(bad, p.id), statsBefore, 'cached project stats unchanged after failed ' + what);
+      assert.equal(JSON.stringify(await P.listFiles(bad, p.id)), filesBefore, 'cached files unchanged after failed ' + what);
+    };
+    await assert.rejects(() => P.addFile(bad, p.id, 'c.txt', enc(TXT)), /injected batch failure/);
+    await unchanged('addFile');
+    await assert.rejects(() => P.setTranslation(bad, es[3].id, { tgt: 'Halo', status: 'done' }), /injected batch failure/);
+    await unchanged('setTranslation');
+    await assert.rejects(() => P.qcFixTags(bad, p.id, [es[0].id]), /injected batch failure/);
+    await unchanged('qcFixTags');
+    await assert.rejects(() => P.renameSpeakerGlobally(bad, p.id, '花子', 'Hanako'), /injected batch failure/);
+    await unchanged('renameSpeakerGlobally');
+
+    // The same operations on the real store succeed and keep counters consistent.
+    await P.addFile(st, p.id, 'c.txt', enc(TXT));
+    await countersMatch(st, p.id, 'addFile');
+    await P.setTranslation(st, es[3].id, { tgt: 'Halo', status: 'done' });
+    await countersMatch(st, p.id, 'setTranslation');
+    assert.equal(await P.qcFixTags(st, p.id, [es[0].id]), 1);
+    assert.equal((await st.get('entries', es[0].id)).status, 'draft');
+    await countersMatch(st, p.id, 'qcFixTags');
+    assert.ok(await P.renameSpeakerGlobally(st, p.id, '花子', 'Hanako') > 0);
+    assert.equal((await st.get('projects', p.id)).glossary['花子'], 'Hanako');
+    assert.ok((await P.listEntries(st, p.id)).filter(e => e.name === '花子').every(e => e.tgtName === 'Hanako'));
+    await countersMatch(st, p.id, 'renameSpeakerGlobally');
+  });
+}
 
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

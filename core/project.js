@@ -220,6 +220,17 @@ async function touch(store, p) {
   getCache(store, p.id).proj = p;
 }
 
+// ensureMigrated hands out the cached project object itself; callers that change it before an atomic
+// write work on this copy so a failed batch cannot leave the cache ahead of the database.
+const draftProject = p => (p ? structuredClone(p) : p);
+
+// Writes `ops` and the project record in one atomic batch; the cache adopts `p` only once it is durable.
+async function commitWithProject(store, p, ops) {
+  p.updatedAt = Date.now();
+  await store.batch([...ops, { op: 'put', table: 'projects', rec: p }]);
+  getCache(store, p.id).proj = p;
+}
+
 // Full recount & lazy v1->v2 migration: splits inline file.bytes/tagStore into `blobs` table and rebuilds cached counters.
 export async function recount(store, pid) {
   invalidateCache(store, pid);
@@ -296,7 +307,7 @@ export async function getFileBlob(store, f) {
 
 // Import one script: extract with the project glossary, store original bytes + tagStore in `blobs`, metadata in `files`, entries in `entries`.
 export async function addFile(store, pid, name, bytes, opts = {}) {
-  const p = await ensureMigrated(store, pid); if (!p) throw new Error('Proyek tidak ada');
+  const p = draftProject(await ensureMigrated(store, pid)); if (!p) throw new Error('Proyek tidak ada');
   const sg = sortGls(p.glossary || {});
   const relPath = normPath(opts.path || name);
   const bName = baseName(relPath) || name;
@@ -334,13 +345,14 @@ export async function addFile(store, pid, name, bytes, opts = {}) {
     entryCount: entries.length, stats: fStats,
     logStatus: summarizeLog(logJson), importLog: logJson
   };
-  await store.put('blobs', { id: fid, pid, bytes: new Uint8Array(u8), tagStore: ex.tagStore });
-  await store.put('files', file);
-  await putEntriesChunked(store, entries);
   p.stats.total += fStats.total;
   p.stats.todo += fStats.todo;
   p.stats.done += fStats.done;
-  await touch(store, p);
+  await commitWithProject(store, p, [
+    { op: 'put', table: 'blobs', rec: { id: fid, pid, bytes: new Uint8Array(u8), tagStore: ex.tagStore } },
+    { op: 'put', table: 'files', rec: file },
+    { op: 'putMany', table: 'entries', recs: entries }
+  ]);
   const c = getCache(store, pid);
   if (c.files) c.files.push({ ...file });
   return { file, count: entries.length, skipped: ex.skipped || [], log: logJson };
@@ -605,16 +617,24 @@ export async function setTranslation(store, id, { tgt, tgtName, status, autoFix 
   if (status) e.status = status;
   else if (tgt !== undefined) e.status = e.tgt.trim() ? (e.status === 'done' ? 'done' : 'draft') : 'todo';
   if (e.tgt && !checkTags(e.src, e.tgt)) { e.status = 'flag'; e.note = 'tag <T#> tidak cocok'; } else if (e.status === 'flag' && checkTags(e.src, e.tgt)) { e.status = 'draft'; delete e.note; }
-  await store.put('entries', e);
-  if (e.status !== oldStatus) {
-    const [f, p] = await Promise.all([store.get('files', e.fid), ensureMigrated(store, e.pid)]);
-    if (f && f.stats) {
-      applyStatDelta(f.stats, oldStatus, e.status);
-      await store.put('files', f);
-      const cf = getCache(store, e.pid).files;
-      if (cf) { const item = cf.find(x => x.id === f.id); if (item) item.stats = { ...f.stats }; }
-    }
-    if (p && p.stats) { applyStatDelta(p.stats, oldStatus, e.status); await touch(store, p); }
+  if (e.status === oldStatus) {
+    await store.put('entries', e);
+    return e;
+  }
+  const [f, pc] = await Promise.all([store.get('files', e.fid), ensureMigrated(store, e.pid)]);
+  const p = draftProject(pc);
+  const ops = [{ op: 'put', table: 'entries', rec: e }];
+  const fileStats = f && f.stats ? f.stats : null;
+  if (fileStats) { applyStatDelta(fileStats, oldStatus, e.status); ops.push({ op: 'put', table: 'files', rec: f }); }
+  if (p && p.stats) {
+    applyStatDelta(p.stats, oldStatus, e.status);
+    await commitWithProject(store, p, ops);
+  } else {
+    await store.batch(ops);
+  }
+  if (fileStats) {
+    const cf = getCache(store, e.pid).files;
+    if (cf) { const item = cf.find(x => x.id === f.id); if (item) item.stats = { ...fileStats }; }
   }
   return e;
 }
@@ -1057,7 +1077,7 @@ export async function qcRun(store, pid, { fid, folder, fids, maxLen = 0, onProgr
 
 // Auto-repair tags/<BR> for the given entry ids (or every translated entry with a tag/br issue).
 export async function qcFixTags(store, pid, ids) {
-  const p = await ensureMigrated(store, pid);
+  const p = draftProject(await ensureMigrated(store, pid));
   const idSet = ids ? new Set(ids) : null;
   const es = (await listEntries(store, pid)).filter(e => e.tgt && e.tgt.trim() && (!idSet || idSet.has(e.id))), upd = [];
   const fDeltas = new Map();
@@ -1075,22 +1095,20 @@ export async function qcFixTags(store, pid, ids) {
       upd.push(e);
     }
   }
-  await putEntriesChunked(store, upd);
-  if (fDeltas.size) {
-    const fUpd = [];
-    for (const [fid, changes] of fDeltas) {
-      const f = await store.get('files', fid);
-      if (f && f.stats) {
-        for (const [o, n] of changes) applyStatDelta(f.stats, o, n);
-        fUpd.push(f);
-      }
-    }
-    if (fUpd.length) {
-      await store.putMany('files', fUpd);
-      getCache(store, pid).files = null;
+  if (!upd.length) return 0;
+  const fUpd = [];
+  for (const [fid, changes] of fDeltas) {
+    const f = await store.get('files', fid);
+    if (f && f.stats) {
+      for (const [o, n] of changes) applyStatDelta(f.stats, o, n);
+      fUpd.push(f);
     }
   }
-  if (p && upd.length) await touch(store, p);
+  const ops = [{ op: 'putMany', table: 'entries', recs: upd }];
+  if (fUpd.length) ops.push({ op: 'putMany', table: 'files', recs: fUpd });
+  if (p) await commitWithProject(store, p, ops);
+  else await store.batch(ops);
+  if (fUpd.length) getCache(store, pid).files = null;
   return upd.length;
 }
 
@@ -1325,12 +1343,11 @@ export async function replaceInTranslations(store, pid, {
 // Globally set speaker translation across project glossary and all matching entries
 export async function renameSpeakerGlobally(store, pid, rawName, translatedName) {
   if (!rawName) return 0;
-  const p = await ensureMigrated(store, pid);
+  const p = draftProject(await ensureMigrated(store, pid));
   const cleanTgt = (translatedName || "").trim();
   p.glossary = p.glossary || {};
   if (cleanTgt) p.glossary[rawName] = cleanTgt;
   else delete p.glossary[rawName];
-  await touch(store, p);
   const all = await store.where("entries", "pid", pid);
   const upd = [];
   for (const e of all) {
@@ -1341,7 +1358,8 @@ export async function renameSpeakerGlobally(store, pid, rawName, translatedName)
       }
     }
   }
-  if (upd.length) await putEntriesChunked(store, upd);
+  // Glossary and speaker names land together; reapplyGlossary then reads the committed glossary.
+  await commitWithProject(store, p, upd.length ? [{ op: 'putMany', table: 'entries', recs: upd }] : []);
   await reapplyGlossary(store, pid);
   return upd.length;
 }
