@@ -15,7 +15,7 @@ const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); 
 const enc = s => new TextEncoder().encode(s);
 const KS = 'ふふ[heart]ですね[p]\r\n\r\n#太郎\r\n「やあ」[l][r]\r\n続き[p]\r\n';
 const TXT = '【太郎】\n「やあ」\n【花子】\n「こんにちは」\n';
-const TABLES = ['projects', 'files', 'blobs', 'entries'];
+const TABLES = ['projects', 'files', 'blobs', 'entries', 'orphans'];
 const INVALID = /Bukan file backup VIEN TOOL yang valid/;
 
 let dbSeq = 0;
@@ -292,6 +292,37 @@ await t('onProgress: export and import (v3 + legacy) report monotonic progress e
     assert.equal((await P.listEntries(dst, np)).length, nEntries);
   }
 });
+
+// ---------- orphans (schema v3) ----------
+
+for (const [label, mk] of ADAPTERS) {
+  await t(`${label}: orphans travel through backup v3 with remapped pid/fid; a failed orphan write rolls back`, async () => {
+    const st = mk(), p = await seed(st);
+    const fa = (await P.listFiles(st, p.id)).find(f => f.name === 'a.ks');
+    const orphans = [
+      { id: 'o1', pid: p.id, fid: fa.id, ts: 1, gid: 99, idx: '9', name: '太郎', src: '消えた行', tgt: 'Baris hilang', tgtName: 'Taro', status: 'done', reason: 'unmatched' },
+      { id: 'o2', pid: p.id, fid: fa.id, ts: 2, gid: 98, idx: '8', name: '', src: '別の行', tgt: 'Lain', tgtName: '', status: 'flag', reason: 'unmatched' }
+    ];
+    await st.putMany('orphans', orphans);
+    await st.put('orphans', { id: 'ox', pid: 'other', fid: 'fx', tgt: 'bukan milik proyek ini' });
+    const blob = await B.exportProject(st, p.id);
+    const z = await readZip(blob);
+    assert.equal(JSON.parse(await z.readText('manifest.json')).counts.orphans, 2);
+
+    const dst = mk(), np = await B.importProject(dst, blob);
+    const fb = (await P.listFiles(dst, np)).find(f => f.name === 'a.ks');
+    const got = (await dst.where('orphans', 'pid', np)).sort((a, b) => a.ts - b.ts);
+    const strip = o => { const r = { ...o }; delete r.id; delete r.pid; delete r.fid; return r; };
+    assert.deepEqual(got.map(strip), orphans.map(strip));
+    assert.ok(got.every(o => o.fid === fb.id && o.id !== 'o1' && o.id !== 'o2'));
+
+    // The orphan putMany is the last bulk write before the project record; failing it must leave nothing.
+    const before = await dump(st);
+    const fs = { ...st, putMany: async (tb, recs) => { if (tb === 'orphans') throw new Error('injected orphan failure'); return st.putMany(tb, recs); } };
+    await assert.rejects(() => B.importProject(fs, blob), /injected orphan failure/);
+    assert.equal(await dump(st), before);
+  });
+}
 
 console.log(`\nbackup tests: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

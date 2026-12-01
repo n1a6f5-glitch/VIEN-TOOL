@@ -1,5 +1,6 @@
 // core/db.js – storage adapters with one async API: IndexedDB (browser) and in-memory (tests / fallback).
-// Tables: projects(id) · files(id, pid) · blobs(id, pid) · entries(id, pid, fid) · handles(id).
+// Tables: projects(id) · files(id, pid) · blobs(id, pid) · entries(id, pid, fid) · handles(id)
+//         · history(id, pid) · batches(id, pid) · orphans(id, pid, fid)   (v3; upgrades are additive only).
 //
 // Atomic writes: store.batch(ops) runs a list of operations in ONE transaction over the union of the
 // tables they name; either every op is applied or none is. It is an op list rather than a callback
@@ -11,14 +12,17 @@
 // Ops run in order (a later op sees earlier ones). Resolves to the per-op results; [] for no ops.
 // Unknown op/table rejects before anything is touched; any other failure (e.g. DataCloneError)
 // aborts the whole batch and rejects with the original error.
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const DELETE_CHUNK = 2000;
 const TABLES = {
   projects: [],
   files: ['pid'],
   blobs: ['pid'],
   entries: ['pid', 'fid'],
-  handles: []
+  handles: [],
+  history: ['pid'],
+  batches: ['pid'],
+  orphans: ['pid', 'fid']
 };
 const ENTRY_COMPOUND_INDEXES = [
   ['pid_gid', ['pid', 'gid']],
@@ -77,7 +81,7 @@ function matchEntryFilter(e, { fid, fidSet, status, qLow, gidFrom, onlyChoices }
 }
 
 export function createMemoryStore() {
-  const t = { projects: new Map(), files: new Map(), blobs: new Map(), entries: new Map(), handles: new Map() };
+  const t = Object.fromEntries(Object.keys(TABLES).map(tb => [tb, new Map()]));
   const clone = v => (v === undefined ? v : structuredClone(v));
   return {
     kind: 'memory',

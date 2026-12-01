@@ -7,7 +7,7 @@ import { createMemoryStore, createIdbStore } from '../core/db.js';
 let pass = 0, fail = 0;
 const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('FAIL  ' + n + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 6).join('\n     ')); } };
 
-const TABLES = ['projects', 'files', 'blobs', 'entries', 'handles'];
+const TABLES = ['projects', 'files', 'blobs', 'entries', 'handles', 'history', 'batches', 'orphans'];
 let dbSeq = 0;
 const ADAPTERS = [
   ['memory', () => createMemoryStore()],
@@ -35,6 +35,9 @@ async function seed(st) {
     entry('e4', 'p1', 'f2', 4, { src: 'ふふ<T1>ですね' }),
     entry('e5', 'p2', 'f3', 1)
   ]);
+  await st.putMany('history', [{ id: 'h1', pid: 'p1', kind: 'batch', items: [] }, { id: 'h2', pid: 'p2', kind: 'batch', items: [] }]);
+  await st.put('batches', { id: 'b1', pid: 'p1' });
+  await st.putMany('orphans', [{ id: 'o1', pid: 'p1', fid: 'f1', tgt: 'yatim' }, { id: 'o2', pid: 'p1', fid: 'f2', tgt: 'yatim' }]);
 }
 
 for (const [label, make] of ADAPTERS) {
@@ -148,6 +151,21 @@ for (const [label, make] of ADAPTERS) {
     assert.equal((await st.get('projects', 'p9')).name, 'orig');
   });
 
+  await t(`[${label}] schema v3 tables: history/batches by pid, orphans by pid and fid`, async () => {
+    const st = make();
+    await seed(st);
+    assert.deepEqual((await st.where('history', 'pid', 'p1')).map(r => r.id), ['h1']);
+    assert.deepEqual((await st.where('batches', 'pid', 'p1')).map(r => r.id), ['b1']);
+    assert.deepEqual((await st.where('orphans', 'fid', 'f2')).map(r => r.id), ['o2']);
+    assert.deepEqual(await st.batch([
+      { op: 'deleteWhere', table: 'orphans', field: 'fid', value: 'f1' },
+      { op: 'deleteWhere', table: 'history', field: 'pid', value: 'p1' }
+    ]), [1, 1]);
+    assert.deepEqual((await st.all('orphans')).map(r => r.id), ['o2']);
+    assert.deepEqual((await st.all('history')).map(r => r.id), ['h2']);
+    assert.equal(await st.deleteWhere('orphans', 'pid', 'p1'), 1);
+  });
+
   await t(`[${label}] batch failure injection: DataCloneError at the end leaves every table unchanged`, async () => {
     const st = make();
     await seed(st);
@@ -158,6 +176,8 @@ for (const [label, make] of ADAPTERS) {
       { op: 'delete', table: 'files', id: 'f2' },
       { op: 'deleteWhere', table: 'entries', field: 'pid', value: 'p2' },
       { op: 'put', table: 'blobs', rec: { id: 'f3', pid: 'p2', bytes: new Uint8Array([7]) } },
+      { op: 'deleteWhere', table: 'orphans', field: 'fid', value: 'f1' },
+      { op: 'put', table: 'history', rec: { id: 'h9', pid: 'p1', items: [] } },
       { op: 'put', table: 'handles', rec: { id: 'h1', fn: () => 1 } }
     ]), e => e && e.name === 'DataCloneError');
     assert.deepEqual(await snapshot(st), before);

@@ -167,6 +167,9 @@ function applyStatDelta(statsObj, oldSt, newSt) {
   if (newSt && newSt in statsObj) statsObj[newSt]++;
 }
 
+// Per-project side tables (schema v3); they hold no data a project's files still need once it is cleared.
+const PID_SIDE_TABLES = ['history', 'batches', 'orphans'];
+
 async function putEntriesChunked(store, entries) {
   if (!entries.length) return;
   if (entries.length <= PUT_CHUNK) {
@@ -207,6 +210,7 @@ export async function deleteProject(store, pid, opts = {}) {
   await store.deleteWhere('files', 'pid', pid);
   try { await store.deleteWhere('blobs', 'pid', pid); } catch (e) { /* ignore if old store */ }
   try { await store.delete('handles', pid); } catch (e) { /* ignore */ }
+  for (const tb of PID_SIDE_TABLES) await store.deleteWhere(tb, 'pid', pid);
   await store.delete('projects', pid);
 }
 
@@ -446,6 +450,7 @@ export async function removeAllFiles(store, pid, opts = {}) {
     }
   }
   await store.deleteWhere('files', 'pid', pid);
+  for (const tb of PID_SIDE_TABLES) await store.deleteWhere(tb, 'pid', pid);
   const c = getCache(store, pid);
   c.files = [];
   if (p) {
@@ -465,6 +470,7 @@ export async function removeFile(store, fid, opts = {}) {
   await store.deleteWhere('entries', 'fid', fid, delOpts);
   try { await store.delete('blobs', fid); } catch (e) { /* ignore */ }
   await store.delete('files', fid);
+  await store.deleteWhere('orphans', 'fid', fid);
   const c = getCache(store, f.pid);
   if (c.files) c.files = c.files.filter(x => x.id !== fid);
   if (p) {

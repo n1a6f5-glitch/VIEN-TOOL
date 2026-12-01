@@ -391,4 +391,27 @@ await t('replaceInTranslations scope: fid only touches that file; empty fids tou
   assert.deepEqual((await P.listEntries(st, p.id, { fid: b.file.id })).map(e => e.tgt), ['kata kata', 'kata kata']);
 });
 
+await t('removeFile / removeAllFiles / deleteProject clear history, batches and orphans rows', async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'x'), other = await P.createProject(st, 'y');
+  const a = await P.addFile(st, p.id, 'a.ks', enc(KS)), b = await P.addFile(st, p.id, 'b.txt', enc(TXT));
+  const side = pid => [
+    ['history', { id: 'h-' + pid, pid, items: [] }],
+    ['batches', { id: 'b-' + pid, pid }]
+  ];
+  for (const [tb, rec] of [...side(p.id), ...side(other.id)]) await st.put(tb, rec);
+  await st.putMany('orphans', [
+    { id: 'oa', pid: p.id, fid: a.file.id, tgt: 'x' }, { id: 'ob', pid: p.id, fid: b.file.id, tgt: 'y' },
+    { id: 'oo', pid: other.id, fid: 'f-other', tgt: 'z' }
+  ]);
+  const ids = async tb => (await st.all(tb)).map(r => r.id).sort();
+  await P.removeFile(st, a.file.id);
+  assert.deepEqual(await ids('orphans'), ['ob', 'oo'], 'removeFile drops orphans of that file only');
+  assert.equal((await ids('history')).length, 2);
+  await P.removeAllFiles(st, p.id);
+  for (const tb of ['history', 'batches']) assert.deepEqual(await ids(tb), [tb[0] + '-' + other.id], tb);
+  assert.deepEqual(await ids('orphans'), ['oo']);
+  await P.deleteProject(st, other.id);
+  for (const tb of ['history', 'batches', 'orphans']) assert.deepEqual(await ids(tb), [], tb);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

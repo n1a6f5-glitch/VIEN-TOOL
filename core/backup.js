@@ -67,10 +67,11 @@ export async function exportProject(store, pid, { deflate = true, onProgress } =
     }
     await flush();
   } finally { await nd.close(); }
-  w.add('orphans.ndjson', new Uint8Array(0));
+  const orphans = await store.where('orphans', 'pid', pid);
+  w.add('orphans.ndjson', enc.encode(orphans.map(o => JSON.stringify(o) + '\n').join('')), { deflate });
   await json('project.json', proj);
   await json('files.json', filesMeta);
-  await json('manifest.json', { format: FORMAT, version: 3, app: VERSION, exportedAt: Date.now(), counts: { files: rawFiles.length, entries: entryCount, orphans: 0 } });
+  await json('manifest.json', { format: FORMAT, version: 3, app: VERSION, exportedAt: Date.now(), counts: { files: rawFiles.length, entries: entryCount, orphans: orphans.length } });
   return w.toBlob();
 }
 
@@ -110,13 +111,18 @@ async function writeRestored(store, src, onProgress) {
       written += chunk.length;
       if (onProgress) onProgress({ done: written, total: src.entryTotal || 0, label: 'baris' });
     }
+    if (src.orphanChunks) {
+      for await (const chunk of src.orphanChunks()) {
+        await store.putMany('orphans', chunk.map(o => ({ ...o, id: uid(), pid, fid: fmap.get(o.fid) || o.fid })));
+      }
+    }
     const proj = { ...src.project, id: pid, name, updatedAt: Date.now() };
     delete proj.lastUndo;
     await store.put('projects', proj);
     await recount(store, pid);
     return pid;
   } catch (err) {
-    for (const tb of ['entries', 'files', 'blobs']) {
+    for (const tb of ['entries', 'orphans', 'files', 'blobs']) {
       try { await store.deleteWhere(tb, 'pid', pid); } catch { /* keep the original error */ }
     }
     try { await store.delete('projects', pid); } catch { /* keep the original error */ }
@@ -142,7 +148,8 @@ async function importV3(store, input, onProgress) {
     project, files,
     blobBytes: f => z.read(`blobs/${f.id}.bin`),
     entryTotal: manifest.counts && manifest.counts.entries,
-    entryChunks: () => (z.has('entries.ndjson') ? parseNdjson(z.stream('entries.ndjson')) : [])
+    entryChunks: () => (z.has('entries.ndjson') ? parseNdjson(z.stream('entries.ndjson')) : []),
+    orphanChunks: () => (z.has('orphans.ndjson') ? parseNdjson(z.stream('orphans.ndjson')) : [])
   }, onProgress);
 }
 
