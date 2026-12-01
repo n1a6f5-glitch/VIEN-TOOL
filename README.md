@@ -11,11 +11,12 @@
 ## Architecture
 - `core/` — 100% platform-agnostic headless core (script engines, project store, QC, batch, Web Worker bridge, and upcoming random-access archive engines `.pfs`/`.xp3`).
 - `ui/` — Modular zero-bundler ES Module UI.
-- `themes/vn-classic.css` — Preserved classic Visual Novel UI theme (Obsidian Gold / VN Navy / Crimson Night).
 
 ## Development & Verification
 ```bash
 npm install
-npm run lint
-npm test
+npm run lint        # ESLint over the whole repo
+npm test            # all Node test suites
+npm run gen:shell   # regenerate the service worker SHELL list after adding/removing app files
+npm run smoke       # browser smoke test (Playwright)
 ```
