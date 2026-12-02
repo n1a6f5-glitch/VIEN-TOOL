@@ -10,7 +10,13 @@
 
 ## Architecture
 - `core/` — 100% platform-agnostic headless core (script engines, project store, QC, batch, Web Worker bridge, and upcoming random-access archive engines `.pfs`/`.xp3`).
-- `ui/` — Modular zero-bundler ES Module UI.
+- `ui/` — zero-bundler ES Module UI (Preact + htm, no build step):
+  - `shell/` — app shell: rail / bottom nav, header, hash routes, Beranda, Pengaturan, command palette, Log sheet, `LegacyHost` for the older screens.
+  - `components/` — base components (`Button`, `Field`, `Select`, `Tabs`, `Sheet`, `Dialog`, `Toast`, `Progress`, `Chip`/`TagChip`, `StatusBadge`, `Tree`, `VirtualList`, …); `gallery.html` shows them all (dev only, not deployed).
+  - `store.js` (reactive store), `router.js` (hash router), `strings.js` (Indonesian UI text), `state.js` (bridge for the older screens).
+  - `tokens.css` (design tokens, light/dark, density), `base.css`, `components.css`, `shell.css`; `styles.css` holds the older screens' styles.
+  - `extract.js`, `editor.js`, `batch.js`, `repack.js`, `archive.js`, `modal.js` — the older screens and modals, hosted inside the shell until they are redesigned.
+- `vendor/` — third-party files copied verbatim (Preact + htm); versions, sources, licenses and checksums in `vendor/README.md`.
 
 ## Backup Format
 - Workspace backups are ZIP files (`vien-<name>-<yyyymmdd-hhmm>.vien.zip`, format `vien-tool-backup` v3): `manifest.json`, `project.json`, `files.json`, `blobs/<fid>.bin` (original bytes), `entries.ndjson`, `orphans.ndjson`.
@@ -23,5 +29,7 @@ npm install
 npm run lint        # ESLint over the whole repo
 npm test            # all Node test suites
 npm run gen:shell   # regenerate the service worker SHELL list after adding/removing app files
-npm run smoke       # browser smoke test (Playwright)
+npm run smoke       # browser checks (Playwright): smoke, shell, a11y (axe), responsive, deploy/offline
+npm run perf:ui     # browser performance gate on a 22,024-line project
+npm run shots       # screenshots of every route x 3 widths x light/dark to docs/design/shots/ (not committed)
 ```
