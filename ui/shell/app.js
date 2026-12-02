@@ -3,7 +3,7 @@
 // Impor, Kamus, Arsip, Pengaturan. Only one of the two navs is in the DOM at a time, so each route
 // has exactly one `nav-<route>` button (data-testid) wherever it lives.
 // Also hosts the header, the Log / project / Lainnya sheets and the single toast region (#toast).
-import { html, useEffect, useState } from '../components/preact.js';
+import { html, render, useEffect, useLayoutEffect, useState } from '../components/preact.js';
 import { Icon, IconButton, Sheet } from '../components/index.js';
 import { appStore, useStore } from '../store.js';
 import { lsSet } from '../dom.js';
@@ -52,14 +52,40 @@ function NavItem({ id, route, badge, onGo }) {
   </a>`;
 }
 
-function ToastView() {
-  const toasts = useStore(s => s.toasts);
-  const cur = toasts[toasts.length - 1];
+function ToastContent({ cur }) {
   const sticky = cur && cur.tone === 'error';
   return html`<div id="toast" data-testid="toast" role="status" class=${(cur ? 'on' : '') + (sticky ? ' v-toast-sticky' : '')}>
     ${cur ? cur.message : ''}
     ${sticky ? html`<${IconButton} icon="close" label=${t('toast.dismiss')} variant="ghost" onClick=${() => dismissToast(cur.id)} />` : null}
   </div>`;
+}
+
+// An open modal <dialog> (Sheet, Dialog) sits in the top layer and makes the rest of the page inert, so
+// a toast outside it is covered and its dismiss button unreachable. The toast therefore has its own render
+// root, moved into the last open modal dialog (or back to <body>) whenever a toast arrives or a dialog
+// opens or closes. Preact does not track where its root container lives, so moving it is safe.
+let toastBox = null;
+function placeToast() {
+  if (!toastBox) return;
+  const modals = [...document.querySelectorAll('dialog[open]')].filter(d => d.matches(':modal'));
+  const parent = modals[modals.length - 1] || document.body;
+  if (toastBox.parentNode !== parent) parent.append(toastBox);
+}
+
+function ToastView() {
+  const toasts = useStore(s => s.toasts);
+  const cur = toasts[toasts.length - 1];
+  useLayoutEffect(() => {
+    if (!toastBox) { toastBox = document.createElement('div'); toastBox.className = 'v-toast-box'; }
+    placeToast();
+    render(html`<${ToastContent} cur=${cur} />`, toastBox);
+  }, [cur]);
+  useEffect(() => {
+    const mo = new MutationObserver(placeToast);
+    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    return () => mo.disconnect();
+  }, []);
+  return null;
 }
 
 export function App() {

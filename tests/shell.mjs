@@ -118,6 +118,28 @@ for (const viewport of [{ width: 390, height: 800 }, { width: 1280, height: 800 
     await pg.waitForSelector('.v-log-dot', { state: 'detached' });
   });
 
+  await t(`${tag} a toast shows above an open Sheet (top layer)`, async () => {
+    await pg.click(tid('log-open'));
+    await pg.waitForSelector(`${tid('log-sheet')}[open]`);
+    await pg.evaluate(async () => (await import('/ui/dom.js')).toast('Di atas sheet'));
+    await pg.waitForFunction(() => document.querySelector('[data-testid="toast"]').textContent.trim() === 'Di atas sheet');
+    // Wait out the fade-in, then hit-test the toast's centre: the topmost element must be the toast itself.
+    await pg.waitForFunction(() => getComputedStyle(document.querySelector('#toast')).opacity === '1');
+    const hit = await pg.evaluate(() => {
+      const el = document.querySelector('[data-testid="toast"]');
+      const r = el.getBoundingClientRect();
+      // The toast ignores pointer events (clicks pass through it), which also hides it from hit-testing;
+      // turn them on for the probe so the check measures stacking only.
+      el.style.pointerEvents = 'auto';
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      el.style.pointerEvents = '';
+      return { onTop: !!top && el.contains(top), top: top ? top.outerHTML.slice(0, 80) : null, w: r.width };
+    });
+    assert(hit.w > 0 && hit.onTop, 'toast is covered by ' + hit.top);
+    await pg.keyboard.press('Escape');
+    await pg.waitForSelector(`${tid('log-sheet')}[open]`, { state: 'detached' });
+  });
+
   await t(`${tag} no console/page errors`, async () => {
     assert(!errors.length, errors.join(' | '));
   });
