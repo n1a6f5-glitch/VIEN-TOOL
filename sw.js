@@ -37,6 +37,7 @@ const SHELL = [
   './index.html',
   './manifest.json',
   './ui/archive.js',
+  './ui/base.css',
   './ui/batch.js',
   './ui/dom.js',
   './ui/editor.js',
@@ -44,7 +45,9 @@ const SHELL = [
   './ui/modal.js',
   './ui/repack.js',
   './ui/state.js',
-  './ui/styles.css'
+  './ui/styles.css',
+  './ui/tokens.css',
+  './vendor/preact/standalone.module.js'
 ];
 // <GENERATED:END>
 self.addEventListener('install', e => {

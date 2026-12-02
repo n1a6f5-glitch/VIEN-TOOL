@@ -3,7 +3,8 @@ import globals from 'globals';
 const rules = { 'no-undef': 'error', 'no-unused-vars': 'warn' };
 
 export default [
-  { ignores: ['tests/ref/**', 'node_modules/**'] },
+  // vendor/ holds verbatim minified third-party files.
+  { ignores: ['tests/ref/**', 'node_modules/**', 'vendor/**'] },
   {
     // core/ must stay DOM-free, so it keeps an explicit allowlist instead of the browser preset.
     files: ['core/**/*.js'],
