@@ -1,5 +1,5 @@
 // ui/shell/app.js — App: the shell around every screen.
-// ≥ 900px: left rail with all routes. Below: bottom nav with five routes and a "Lainnya" sheet holding
+// ≥ 900px: left rail with all routes (labels from 1200px, icons only below; see shell.css). Below: bottom nav with five routes and a "Lainnya" sheet holding
 // Impor, Kamus, Arsip, Pengaturan. Only one of the two navs is in the DOM at a time, so each route
 // has exactly one `nav-<route>` button (data-testid) wherever it lives.
 // Also hosts the header, the Log / project / Lainnya sheets and the single toast region (#toast).
@@ -51,7 +51,7 @@ setLegacyNavigator((tool, subtab) => {
 
 function NavItem({ id, route, badge, onGo }) {
   const r = routeInfo(id);
-  return html`<a href=${'#/' + id} class="v-nav-item" aria-current=${route === id ? 'page' : undefined}
+  return html`<a href=${'#/' + id} class="v-nav-item" title=${t('nav.' + id)} aria-current=${route === id ? 'page' : undefined}
     data-testid=${'nav-' + id} onClick=${onGo}>
     <${Icon} name=${r.icon} />
     <span class="v-nav-label">${t('nav.' + id)}</span>

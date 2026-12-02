@@ -35,6 +35,7 @@ export const STRINGS = {
   'header.pickProject': 'Ganti proyek (aktif: {name})',
   'header.noProject': 'Tanpa proyek',
   'header.progress': '{done}/{total} baris · {pct}%',
+  'header.progressShort': '{pct}%',
   'header.progressLabel': 'Progres proyek: {done} dari {total} baris selesai ({pct}%), {files} file',
   'header.log': 'Log',
   'header.logAttention': 'Log (ada pesan galat atau proses berjalan)',

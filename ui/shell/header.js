@@ -32,7 +32,8 @@ export function Header({ onOpenLog, onOpenProjects, onOpenPalette }) {
     <span class="v-spacer"></span>
     <span class="v-pill" data-testid="progress-pill" title=${t('header.progressLabel', stats)}>
       <span class="v-sr-only">${t('header.progressLabel', stats)}</span>
-      <span aria-hidden="true">${short}</span>
+      <span class="v-pill-long" aria-hidden="true">${short}</span>
+      <span class="v-pill-short" aria-hidden="true"><${Icon} name="done" size="sm" />${t('header.progressShort', stats)}</span>
     </span>
     ${swUpdate ? html`<${Button} variant="primary" icon="refresh" onClick=${applyUpdate} title=${t('header.updateHint')}
       data-testid="sw-update">${t('header.update')}</${Button}>` : null}
