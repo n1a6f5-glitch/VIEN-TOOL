@@ -1,7 +1,7 @@
 // ui/shell/header.js — Header and ProjectSheet.
-// Header props: onOpenLog, onOpenProjects. Reads project, stats, sw and log attention from appStore.
+// Header props: onOpenLog, onOpenProjects, onOpenPalette. Reads project, stats, sw and log attention from appStore.
 //   Shows the project picker, the progress pill (+ the thin progress strip under it), the SW Update
-//   button while an update waits, the command palette button (disabled until F2-D) and the Log button,
+//   button while an update waits, the command palette button and the Log button,
 //   which carries a dot while work runs or an [ERR] line has not been seen yet.
 // ProjectSheet props: open, onClose. Lists workspaces to switch to; "Kelola workspace…" (ws-open)
 //   opens the existing Workspace modal (new, backup, restore, delete).
@@ -14,7 +14,7 @@ import { openWorkspaceModal } from '../modal.js';
 import { applyUpdate } from './sw-update.js';
 import { t } from '../strings.js';
 
-export function Header({ onOpenLog, onOpenProjects }) {
+export function Header({ onOpenLog, onOpenProjects, onOpenPalette }) {
   const project = useStore(s => s.project);
   const stats = useStore(s => s.stats);
   const swUpdate = useStore(s => s.sw.update);
@@ -36,7 +36,8 @@ export function Header({ onOpenLog, onOpenProjects }) {
     </span>
     ${swUpdate ? html`<${Button} variant="primary" icon="refresh" onClick=${applyUpdate} title=${t('header.updateHint')}
       data-testid="sw-update">${t('header.update')}</${Button}>` : null}
-    <${IconButton} icon="search" label=${t('header.palette')} variant="ghost" disabled data-testid="palette-open" />
+    <${IconButton} icon="search" label=${t('header.palette')} variant="ghost" aria-haspopup="dialog"
+      aria-keyshortcuts="Control+K Meta+K" onClick=${onOpenPalette} data-testid="palette-open" />
     <span class="v-log-btn">
       <${IconButton} icon="log" label=${attention ? t('header.logAttention') : t('header.log')} variant="ghost"
         onClick=${onOpenLog} data-testid="log-open" />

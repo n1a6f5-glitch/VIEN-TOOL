@@ -180,6 +180,75 @@ await t('Pengaturan: delete asks first and then opens the remaining project', as
   assert(await pg.locator(tid('settings-delete')).isDisabled(), 'the only project can be deleted');
 });
 
+await t('command palette works with the keyboard only', async () => {
+  await go('beranda');
+  await pg.locator('body').focus();
+  // The input must already have focus the moment the dialog is open, or the first keys are lost.
+  const paletteOpen = async () => {
+    await pg.waitForSelector(`${tid('palette')}[open]`);
+    const focused = await pg.evaluate(() => document.activeElement && document.activeElement.dataset.testid);
+    assert(focused === 'palette-input', 'input not focused on open: ' + focused);
+  };
+  const paletteClosed = () => pg.waitForSelector(`${tid('palette')}[open]`, { state: 'detached' });
+
+  // Navigate: Ctrl+K, type, Enter.
+  await pg.keyboard.press('Control+K');
+  await paletteOpen();
+  await pg.keyboard.type('buka build');
+  assert(await pg.locator(tid('palette-item')).count() === 1, 'filter');
+  await pg.keyboard.press('Enter');
+  await paletteClosed();
+  await pg.waitForFunction(() => location.hash === '#/build');
+
+  // Arrow keys move the active option (wrapping) and Enter runs it.
+  await pg.keyboard.press('Control+K');
+  await paletteOpen();
+  await pg.keyboard.type('tema');
+  const ids = await pg.locator(tid('palette-item')).evaluateAll(els => els.map(e => e.dataset.command));
+  assert(JSON.stringify(ids) === JSON.stringify(['theme-light', 'theme-dark', 'theme-auto']), JSON.stringify(ids));
+  await pg.keyboard.press('ArrowUp');
+  await pg.keyboard.press('ArrowUp');
+  const sel = await pg.evaluate(() => {
+    const input = document.querySelector('[data-testid="palette-input"]');
+    return document.getElementById(input.getAttribute('aria-activedescendant')).dataset.command;
+  });
+  assert(sel === 'theme-dark', 'active after ArrowUp ×2: ' + sel);
+  await pg.keyboard.press('Enter');
+  await paletteClosed();
+  await pg.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+
+  // Esc closes without running anything.
+  await pg.keyboard.press('Control+K');
+  await paletteOpen();
+  await pg.keyboard.press('Escape');
+  await paletteClosed();
+
+  // Open the Log from the palette.
+  await pg.keyboard.press('Control+K');
+  await paletteOpen();
+  await pg.keyboard.type('log');
+  await pg.keyboard.press('Enter');
+  await pg.waitForSelector(`${tid('log-sheet')}[open]`);
+  await pg.keyboard.press('Escape');
+  await pg.waitForSelector(`${tid('log-sheet')}[open]`, { state: 'detached' });
+  await pg.evaluate(async () => (await import('/ui/shell/display.js')).setDisplayPref('theme', 'auto'));
+});
+
+await t('palette runs Fix All Tags and opens Find & Replace on the active project', async () => {
+  await pg.keyboard.press('Control+K');
+  await pg.waitForSelector(`${tid('palette')}[open]`);
+  await pg.keyboard.type('fix all tags');
+  await pg.keyboard.press('Enter');
+  await pg.waitForFunction(() => /Tag diperbaiki di \d+ baris/.test(document.querySelector('[data-testid="toast"]').textContent));
+  await pg.keyboard.press('Control+K');
+  await pg.waitForSelector(`${tid('palette')}[open]`);
+  await pg.keyboard.type('find');
+  await pg.keyboard.press('Enter');
+  await pg.waitForSelector(tid('modal-find-replace'));
+  await pg.keyboard.press('Escape');
+  await pg.waitForSelector(tid('modal-find-replace'), { state: 'detached' });
+});
+
 await t('no console/page errors', async () => {
   assert(!errors.length, errors.join(' | '));
 });

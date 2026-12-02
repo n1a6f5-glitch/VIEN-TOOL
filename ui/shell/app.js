@@ -6,8 +6,11 @@
 import { html, render, useEffect, useLayoutEffect, useState } from '../components/preact.js';
 import { Icon, IconButton, Sheet } from '../components/index.js';
 import { appStore, useStore } from '../store.js';
-import { lsSet } from '../dom.js';
-import { setLegacyNavigator } from '../state.js';
+import * as P from '../../core/project.js';
+import { lsSet, logOut, toast, withBusy } from '../dom.js';
+import { ctx, markQcDirty, render as redraw, setLegacyNavigator } from '../state.js';
+import { openFindReplaceModal } from '../modal.js';
+import { backupWorkspace } from '../workspace-actions.js';
 import { ROUTES, routeInfo, navigate, currentRoute, routeForLegacyState, useRoute } from '../router.js';
 import { dismissToast } from '../components/toast.js';
 import { Header, ProjectSheet } from './header.js';
@@ -15,6 +18,9 @@ import { LogSheet } from './log-sheet.js';
 import { LegacyHost } from './legacy-host.js';
 import { Settings } from './settings.js';
 import { Home } from './home.js';
+import { Palette } from './palette.js';
+import { isPaletteKey } from './commands.js';
+import { setDisplayPref } from './display.js';
 import { t } from '../strings.js';
 
 const BOTTOM = ['beranda', 'editor', 'batch', 'cek', 'build'];
@@ -89,6 +95,31 @@ function ToastView() {
   return null;
 }
 
+// Commands of the palette. Fix All Tags and Find & Replace act on the whole active project, like the
+// Editor's buttons with "All Files" selected.
+function paletteCommands({ openLog, openProjects }) {
+  const go = ROUTES.map(r => ({
+    id: 'go-' + r.id, label: t('palette.go', { name: t('nav.' + r.id) }), keywords: r.id, run: () => navigate(r.id)
+  }));
+  return [
+    ...go,
+    { id: 'switch', label: t('palette.switch'), keywords: 'workspace pilih', run: openProjects },
+    { id: 'backup', label: t('palette.backup'), keywords: 'workspace simpan', run: () => ctx.proj && backupWorkspace(ctx.proj.id) },
+    { id: 'fix-tags', label: t('palette.fixTags'), keywords: 'tag perbaiki', run: () => withBusy(t('palette.fixTagsBusy'), async () => {
+      const n = await P.fixAllTags(ctx.store, ctx.proj.id, {});
+      markQcDirty();
+      logOut(`Auto-fixed <T#> tags on ${n} entries.`);
+      toast(t('palette.fixTagsDone', { n }));
+      await redraw();
+    }) },
+    { id: 'find-replace', label: t('palette.findReplace'), keywords: 'cari ganti', run: async () => openFindReplaceModal(await P.listFiles(ctx.store, ctx.proj.id)) },
+    { id: 'theme-light', label: t('palette.theme.light'), keywords: 'theme light', run: () => setDisplayPref('theme', 'light') },
+    { id: 'theme-dark', label: t('palette.theme.dark'), keywords: 'theme dark', run: () => setDisplayPref('theme', 'dark') },
+    { id: 'theme-auto', label: t('palette.theme.auto'), keywords: 'theme auto sistem', run: () => setDisplayPref('theme', 'auto') },
+    { id: 'log', label: t('palette.log'), keywords: 'console', run: openLog }
+  ];
+}
+
 export function App() {
   const route = useRoute();
   const wide = useMedia(WIDE);
@@ -96,10 +127,21 @@ export function App() {
   const [logOpen, setLogOpen] = useState(false);
   const [projOpen, setProjOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => { lsSet('vien.route', route); }, [route]);
+  useEffect(() => {
+    const onKey = e => {
+      if (!isPaletteKey(e)) return;
+      e.preventDefault();
+      setPaletteOpen(true);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   const openLog = () => { appStore.set({ logErr: false }); setLogOpen(true); };
+  const commands = paletteCommands({ openLog, openProjects: () => setProjOpen(true) });
   const fromMore = () => setMoreOpen(false);
 
   let screen;
@@ -114,7 +156,7 @@ export function App() {
       ${ROUTES.map(r => html`<${NavItem} key=${r.id} id=${r.id} route=${route} badge=${badges[r.id]} />`)}
     </nav>` : null}
     <div class="v-app-col">
-      <${Header} onOpenLog=${openLog} onOpenProjects=${() => setProjOpen(true)} />
+      <${Header} onOpenLog=${openLog} onOpenProjects=${() => setProjOpen(true)} onOpenPalette=${() => setPaletteOpen(true)} />
       <main id="view" class="v-main">${screen}</main>
       ${wide ? null : html`<nav class="v-bottom-nav" aria-label=${t('nav.main')}>
         ${BOTTOM.map(id => html`<${NavItem} key=${id} id=${id} route=${route} badge=${badges[id]} />`)}
@@ -132,6 +174,7 @@ export function App() {
     </${Sheet}>`}
     <${ProjectSheet} open=${projOpen} onClose=${() => setProjOpen(false)} />
     <${LogSheet} open=${logOpen} onClose=${() => setLogOpen(false)} />
+    <${Palette} open=${paletteOpen} onClose=${() => setPaletteOpen(false)} commands=${commands} />
     <${ToastView} />
   </div>`;
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createStore } from '../ui/store.js';
 import { ROUTES, parseHash, routeFromLegacy, routeForLegacyState, initialRoute, legacyFor } from '../ui/router.js';
 import { groupByFolder, firstUnfinished } from '../ui/shell/home-data.js';
+import { filterCommands, isPaletteKey } from '../ui/shell/commands.js';
 import { migrateLegacyPrefs, txtHintOf, langOf, newProjectSettings } from '../ui/prefs.js';
 
 let pass = 0, fail = 0;
@@ -146,6 +147,29 @@ await t('prefs: readers fall back safely; new projects take vien.lang', async ()
   assert.equal(langOf({ promptLang: 'custom' }), 'id');
   assert.equal(newProjectSettings(memLs({ 'vien.lang': 'en' })).promptLang, 'en');
   assert.equal(newProjectSettings(memLs()).qcPromptLang, 'id');
+});
+
+await t('palette: every query word must match label or keywords, case and accents ignored, order kept', async () => {
+  const list = [
+    { id: 'a', label: 'Buka Beranda', keywords: 'home' },
+    { id: 'b', label: 'Buka Build' },
+    { id: 'c', label: 'Tema: gelap', keywords: 'theme dark' },
+    { id: 'd', label: 'Café Mode' }
+  ];
+  assert.deepEqual(filterCommands(list, '').map(c => c.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(filterCommands(list, 'buka').map(c => c.id), ['a', 'b']);
+  assert.deepEqual(filterCommands(list, '  BU   build ').map(c => c.id), ['b']);
+  assert.deepEqual(filterCommands(list, 'dark').map(c => c.id), ['c']);
+  assert.deepEqual(filterCommands(list, 'cafe').map(c => c.id), ['d']);
+  assert.deepEqual(filterCommands(list, 'zzz'), []);
+});
+
+await t('palette: Ctrl+K and Cmd+K open it; Shift or Alt combinations do not', async () => {
+  assert.ok(isPaletteKey({ ctrlKey: true, key: 'k' }));
+  assert.ok(isPaletteKey({ metaKey: true, key: 'K' }));
+  assert.ok(!isPaletteKey({ ctrlKey: true, shiftKey: true, key: 'K' }));
+  assert.ok(!isPaletteKey({ ctrlKey: true, altKey: true, key: 'k' }));
+  assert.ok(!isPaletteKey({ key: 'k' }));
 });
 
 console.log(`\nui-store tests: ${pass} passed, ${fail} failed`);

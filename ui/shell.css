@@ -147,3 +147,11 @@ tbody td { border-bottom-color: var(--v-line); }
 .v-check { display: inline-flex; align-items: center; gap: var(--v-s2); min-height: var(--v-touch); cursor: pointer; }
 .v-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--v-accent); }
 .v-script-sample { padding: var(--v-s3); border-radius: var(--v-radius); background: var(--v-surface-2); }
+
+/* Command palette. */
+.v-palette-list { list-style: none; margin: 0; padding: 0; max-height: min(52vh, 420px); overflow-y: auto; display: grid; gap: 2px; }
+.v-palette-item {
+  display: flex; align-items: center; min-height: var(--v-touch); padding: 0 var(--v-s3);
+  border-radius: var(--v-radius); cursor: pointer;
+}
+.v-palette-item[aria-selected="true"] { background: var(--v-accent-soft); color: var(--v-text); box-shadow: inset 3px 0 0 var(--v-accent); }
