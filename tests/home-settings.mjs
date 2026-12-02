@@ -177,7 +177,10 @@ await t('Pengaturan: delete asks first and then opens the remaining project', as
   await pg.waitForSelector(`${tid('settings-delete-dialog')}[open]`);
   await pg.click(tid('settings-delete-confirm'));
   await pg.waitForFunction(() => document.querySelector('[data-testid="project-picker"]').textContent.includes('Proyek Lain'));
-  assert(await pg.locator(tid('settings-delete')).isDisabled(), 'the only project can be deleted');
+  // The picker updates before Pengaturan has redrawn for the remaining project, so wait for the button
+  // state instead of reading it once.
+  await pg.waitForSelector(`${tid('settings-delete')}:disabled`, { timeout: 5000 })
+    .catch(() => { throw new Error('the only project can be deleted'); });
 });
 
 await t('command palette works with the keyboard only', async () => {
