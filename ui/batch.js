@@ -18,7 +18,7 @@ function parseGlossaryText(txt) {
 }
 import { fetchVndb, fetchVndbByUrl } from '../core/vndb.js';
 import { h, toast, toastError, copyText, withBusy, logOut, lsSet } from './dom.js';
-import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, renderNav } from './state.js';
+import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, refreshStats } from './state.js';
 import { renderEditor } from './editor.js';
 import { openPromptModal } from './modal.js';
 
@@ -204,7 +204,7 @@ export async function renderTranslate(v) {
         ctx.proj = await P.ensureMigrated(ctx.store, p.id);
         logOut(`Urungkan: ${n} baris dikembalikan.`);
         toast(`${n} baris dikembalikan`);
-        await renderNav();
+        await refreshStats();
       });
       // After withBusy: it restores the text and enabled state it saw when it started.
       await refreshUndo();
@@ -228,7 +228,7 @@ export async function renderTranslate(v) {
       const msg = `${r.applied} baris diterapkan` + (r.fixed ? `, ${r.fixed} diperbaiki otomatis` : '') + (r.flagged ? `, ${r.flagged} ditandai flag` : '') + (r.unreadable.length ? `, ${r.unreadable.length} tidak terbaca` : '');
       logOut(msg + '.');
       toast(msg);
-      await renderNav();
+      await refreshStats();
     });
   }
 

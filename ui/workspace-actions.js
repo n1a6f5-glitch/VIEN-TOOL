@@ -9,7 +9,7 @@
 import * as P from '../core/project.js';
 import * as W from '../core/services/workspace.js';
 import { toast, download, withBusy, logOut, lsSet } from './dom.js';
-import { ctx, render, renderNav, markQcDirty, defaultProjectSettings } from './state.js';
+import { ctx, render, refreshStats, markQcDirty, defaultProjectSettings } from './state.js';
 
 export async function createWorkspace(name) {
   const p = await P.createProject(ctx.store, String(name || '').trim() || 'Proyek', defaultProjectSettings());
@@ -25,7 +25,7 @@ export async function renameWorkspace(name) {
   ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
   ctx.proj.name = v;
   await ctx.store.put('projects', ctx.proj);
-  await renderNav();
+  await refreshStats();
   return ctx.proj;
 }
 

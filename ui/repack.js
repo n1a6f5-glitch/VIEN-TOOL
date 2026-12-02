@@ -3,7 +3,7 @@ import * as P from '../core/project.js';
 import { zip } from '../core/zip.js';
 import { ARCHIVE_PACK_TARGETS, packByTargetId } from '../core/archives/index.js';
 import { h, toast, toastError, download, withBusy, createProgressBox, logOut } from './dom.js';
-import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav } from './state.js';
+import { ctx, S, getEnginePrefs, markQcDirty, render, refreshStats } from './state.js';
 import { openLogModal } from './modal.js';
 
 function stripTopFolder(p) {
@@ -122,7 +122,7 @@ export async function renderRepack(v) {
       download(`${p.name || 'vien'}-repacked.zip`, zip(out), 'application/zip');
       const ms = (performance.now() - t0).toFixed(0);
       logOut(`Repack ${out.length} file selesai (${ms}ms)` + (failVerify ? ` · ${failVerify} peringatan` : ' · Verifikasi OK.'));
-      await renderNav();
+      await refreshStats();
     })
   }, 'Repack (.zip)');
 
@@ -153,7 +153,7 @@ export async function renderRepack(v) {
       });
       download(res.defaultName, res.bytes);
       logOut(`${entries.length} file di-pack ke ${res.defaultName} (${(res.bytes.length / 1024).toFixed(1)} KB).`);
-      await renderNav();
+      await refreshStats();
     })
   }, 'Repack & Pack');
 

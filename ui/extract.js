@@ -3,7 +3,7 @@ import * as P from '../core/project.js';
 import { detectArchive, getArchiveAcceptExts } from '../core/archives/index.js';
 import { createArchiveSource } from '../core/io/source.js';
 import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut, lsGet, lsSet } from './dom.js';
-import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav, resolveScopeFids } from './state.js';
+import { ctx, S, getEnginePrefs, markQcDirty, render, refreshStats, resolveScopeFids } from './state.js';
 import { confirmModal, openLogModal } from './modal.js';
 
 const SNAP_TEXT = 'Membuat snapshot pengaman…';
@@ -100,7 +100,7 @@ export async function renderExtract(v) {
       await render();
     } catch (err) {
       toastError('Ekstrak gagal', err);
-      await renderNav();
+      await refreshStats();
     }
   }
 

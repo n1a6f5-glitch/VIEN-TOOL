@@ -4,7 +4,7 @@ import { ARCHIVE_PACK_TARGETS, detectArchive, packByTargetId, getArchiveAcceptEx
 import { createArchiveSource } from '../core/io/source.js';
 import { zip } from '../core/zip.js';
 import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut } from './dom.js';
-import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav } from './state.js';
+import { ctx, S, getEnginePrefs, markQcDirty, render, refreshStats } from './state.js';
 
 const SCRIPT_RE = /\.(ks|txt|ast|scn|json)$/i;
 
@@ -183,5 +183,5 @@ export async function renderArchive(v) {
       )
     )
   );
-  await renderNav();
+  await refreshStats();
 }

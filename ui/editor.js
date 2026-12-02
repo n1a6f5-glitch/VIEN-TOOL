@@ -1,7 +1,7 @@
 // ui/editor.js – Clean line editor with Choices / Status filters, Find & Replace, VN Box Preview, and QC Scanner.
 import * as P from '../core/project.js';
 import { h, toast, copyText, withBusy, logOut, lsSet } from './dom.js';
-import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, renderNav } from './state.js';
+import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, refreshStats } from './state.js';
 import { openFindReplaceModal } from './modal.js';
 
 const PAGE = 40;
@@ -150,7 +150,7 @@ export async function renderEditor(v) {
         onchange: async () => {
           await P.setTranslation(ctx.store, e.id, { tgt: ta.value });
           markQcDirty();
-          await renderNav();
+          await refreshStats();
         }
       });
 
@@ -173,7 +173,7 @@ export async function renderEditor(v) {
                 await P.setTranslation(ctx.store, e.id, { tgt: ta.value, status: nextSt });
                 markQcDirty();
                 await loadPage();
-                await renderNav();
+                await refreshStats();
               }
             }, e.status === 'done' ? 'Buka lagi' : 'Selesai')
           )

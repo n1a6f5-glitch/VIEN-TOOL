@@ -2,7 +2,7 @@
    design tokens. Loaded last: tokens → base → components → styles (legacy) → shell. */
 
 /* Old variables → tokens, on :root so everything outside .legacy-host that still uses them (#db-banner,
-   .busy-overlay, .modal-bg, #toast) follows light/dark too. New components only read --v-*. */
+   .modal-bg, #toast) follows light/dark too. New components only read --v-*. */
 :root {
   --bg: var(--v-bg);
   --surface: var(--v-surface);
@@ -31,7 +31,7 @@
 .badge.err { color: var(--v-flag-text); }
 .tag { color: var(--v-tag-fg); background: var(--v-tag-bg); border-color: var(--v-tag-line); }
 tbody td { border-bottom-color: var(--v-line); }
-.modal-bg, .busy-overlay { background: var(--v-backdrop); }
+.modal-bg { background: var(--v-backdrop); }
 
 /* Navigation belongs to the shell now; the old Translate sub-tab bar stays in the DOM, hidden. */
 .legacy-host .subtabs { display: none; }
@@ -47,10 +47,10 @@ tbody td { border-bottom-color: var(--v-line); }
 }
 .modal-card { max-width: min(580px, 100%); min-width: 0; }
 @media (pointer: coarse) {
-  :is(.legacy-host, .modal-bg) :is(.btn, .chip, .btn-link, .inp, input[type="text"], input[type="number"], select, .chk) {
+  :is(.legacy-host, .modal-bg) :is(.btn, .chip, .inp, input[type="text"], input[type="number"], select, .chk) {
     min-height: var(--v-touch);
   }
-  :is(.legacy-host, .modal-bg) :is(.chip, .btn-link) { display: inline-flex; align-items: center; }
+  :is(.legacy-host, .modal-bg) .chip { display: inline-flex; align-items: center; }
   :is(.legacy-host, .modal-bg) .btn.sm { padding-top: 0; padding-bottom: 0; }
 }
 

@@ -114,6 +114,11 @@ export async function refreshStats() {
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
   setIfChanged('project', { id: ctx.proj.id, name: ctx.proj.name });
   setIfChanged('stats', { files: files.length, total: s.total || 0, done: s.done || 0, todo: s.todo || 0, draft: s.draft || 0, flag: s.flag || 0, pct });
+  const badges = {};
+  if (files.length) badges.impor = files.length;
+  if (s.todo) badges.editor = s.todo;
+  if (ctx.activeArchive) badges.arsip = ctx.activeArchive.entries.length;
+  setIfChanged('badges', badges);
   return { files, stats: s };
 }
 
@@ -122,18 +127,6 @@ function setIfChanged(key, value) {
   const cur = appStore.get()[key];
   const same = cur && Object.keys(cur).length === Object.keys(value).length && Object.keys(value).every(k => Object.is(cur[k], value[k]));
   if (!same) appStore.set({ [key]: value });
-}
-
-// Kept for the old screens, which call it after saving a line: it now only refreshes the store
-// (progress pill and nav badges) instead of rebuilding a nav bar.
-export async function renderNav() {
-  const info = await refreshStats();
-  if (!info) return;
-  const badges = {};
-  if (info.files.length) badges.impor = info.files.length;
-  if (info.stats.todo) badges.editor = info.stats.todo;
-  if (ctx.activeArchive) badges.arsip = ctx.activeArchive.entries.length;
-  setIfChanged('badges', badges);
 }
 
 // Opens another workspace the same way the Workspace modal's "Open" button does.
@@ -211,7 +204,7 @@ export async function render() {
   if (!ctx.store) return;
   if (!ctx.proj) await ensureWorkspace();
   syncProjectPrefs();
-  await renderNav();
+  await refreshStats();
   // Old screens switch screens by changing S.tool / S.subtab and calling render(); that is a navigation now.
   const asked = S.tool !== applied.tool || (S.tool === 'translate' && S.subtab !== applied.subtab);
   if (asked && legacyNavigator && legacyNavigator(S.tool, S.subtab)) return;
