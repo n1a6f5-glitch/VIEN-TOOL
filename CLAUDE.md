@@ -8,8 +8,13 @@ Konteks tetap untuk setiap sesi. Baca sampai habis sebelum menyentuh kode. Renca
 - "gas" berarti setuju. Jangan minta konfirmasi untuk hal yang sudah ada di prompt fase; tanya hanya bila ada keputusan yang tidak bisa diurungkan.
 - **Mulai setiap tugas dalam plan mode.** Baca file yang disebut prompt, tulis rencana pendek, tunggu persetujuan, baru ubah kode.
 - **Satu sesi, satu tugas.** Kerjakan satu butir prompt, jalankan tes, commit, lapor. Jangan melebar ke butir lain atau "sekalian merapikan". Paket Claude Pro punya limit per 5 jam; sesi kecil lebih aman daripada sesi besar yang terpotong.
-- Satu fase = satu cabang `fase-N-nama`, PR kecil per butir. Jangan menggabung fase.
-- Jangan menjalankan `git push`, merge, atau mengubah workflow deploy kecuali prompt memintanya.
+- Satu fase = satu cabang `fase-N-nama` = satu PR; tiap butir jadi commit di cabang itu. Jangan menggabung fase.
+
+## Aturan GitHub (gh CLI terpasang dan terautentikasi)
+
+- **Boleh tanpa tanya:** push cabang kerja (`git push -u origin <cabang>`, bukan `main`); membuka PR dengan `gh pr create --base main` (body diakhiri baris atribusi); memantau CI dengan `gh pr checks --watch` dan, bila gagal, `gh run view --log-failed`; lalu melaporkan hasil CI (lulus/gagal dan ringkasan penyebab).
+- **Dilarang kecuali pemilik memerintahkannya secara eksplisit di pesan itu juga:** push langsung ke `main`, `gh pr merge`, membuat tag atau release (`git tag`, `gh release`), force push (`--force`, `--force-with-lease`), dan menghapus cabang jauh. Izin di pesan sebelumnya tidak berlaku untuk pesan berikutnya.
+- Jangan mengubah workflow deploy kecuali prompt memintanya.
 
 ## Apa ini
 
@@ -73,7 +78,7 @@ Tes harus hijau sebelum dan sesudah setiap perubahan. Bila tes merah sebelum kam
 
 ## Cara melapor di akhir tugas
 
-Balas dengan: (1) apa yang berubah dalam 3–6 kalimat; (2) daftar file yang disentuh; (3) hasil `npm run lint` dan `npm test` (jumlah lulus); (4) hal yang tidak selesai atau meragukan; (5) satu langkah berikutnya yang disarankan. Jangan menyalin diff ke laporan.
+Balas dengan: (1) apa yang berubah dalam 3–6 kalimat; (2) daftar file yang disentuh; (3) hasil `npm run lint` dan `npm test` (jumlah lulus); (4) bila PR dibuka: link PR dan status CI; (5) hal yang tidak selesai atau meragukan; (6) satu langkah berikutnya yang disarankan. Jangan menyalin diff ke laporan.
 
 ## Bila mentok
 

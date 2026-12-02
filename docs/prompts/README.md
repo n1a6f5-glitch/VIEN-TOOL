@@ -30,7 +30,7 @@ F6 stretch: hanya bila ada sampel file (tidak ada prompt; minta pemilik).
 | `F5-batch-build.md` | Batch AI + Build Center | L (7 sesi) | 3.7.0 | F3 dan F4 dirilis |
 | `S2-tauri-rust-spike.md` | Spike: Tauri 2 + satu potongan Rust (XP3) | S (3 sesi + uji di Windows) | — | F4 dirilis (F5 sebaiknya sudah); dijalankan di Windows pemilik |
 
-Ukuran hanya perbandingan relatif; "sesi" = satu sesi Claude Code dengan satu butir.
+Ukuran hanya perbandingan relatif; "sesi" = satu sesi Claude Code dengan satu butir. Kolom "Rilis" adalah nomor versi di `core/version.js`; "dirilis" di kolom syarat berarti PR fase itu sudah di-merge ke `main` (tag/release GitHub tidak wajib).
 
 ## Cara menjalankan satu sesi
 
@@ -42,6 +42,8 @@ Baca CLAUDE.md dan docs/prompts/F0-hotfix.md. Kerjakan HANYA butir F0-A. Mulai d
 
 Setelah rencana kamu setujui ("gas"), Claude mengerjakan, menjalankan tes, dan commit. Satu butir selesai → tutup sesi (`/clear` atau keluar) → buka sesi baru untuk butir berikutnya. Jangan menumpuk beberapa butir di satu sesi; riwayat panjang menghabiskan limit lima jam dan membuat Claude lupa aturan.
 
+Di akhir butir terakhir fase (atau butir mana pun bila kamu minta), Claude push cabang fase, membuka PR ke `main` dengan `gh pr create`, memantau CI, dan melaporkan hasilnya. Merge, tag, dan release tetap kamu yang lakukan (atau perintahkan eksplisit).
+
 Tips hemat limit:
 
 - Mulai sesi baru per butir; jangan melanjutkan percakapan lama.
@@ -51,12 +53,12 @@ Tips hemat limit:
 
 ## Aturan review (kamu sebagai pemilik)
 
-Sebelum merge tiap butir:
+Sebelum merge PR fase:
 
 1. `npm run lint` dan `npm test` hijau (di Linux/CI; di Windows minimal semua kecuali `psb-ref`).
 2. Baca daftar file yang disentuh di laporan; kalau ada file di daftar "jangan sentuh", minta Claude mengembalikannya.
 3. Untuk perubahan UI, buka app (`npx serve .` atau `python -m http.server`) dan coba sendiri alur yang berubah.
-4. Merge lewat PR kecil per butir; rilis per fase setelah semua butir fase itu lulus gerbang "Selesai bila".
+4. Satu PR per fase sudah cukup; tiap butir cukup jadi commit di cabang fase. Merge setelah semua butir lulus gerbang "Selesai bila" dan CI hijau. Fase dianggap dirilis begitu PR-nya di `main` dengan versi di `core/version.js` sudah dinaikkan; tag/release GitHub opsional.
 
 ## Isi folder
 
