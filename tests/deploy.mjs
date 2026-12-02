@@ -43,8 +43,8 @@ try {
 
   await ctx.setOffline(true);
   await pg.reload();
-  await pg.waitForSelector(tid('project-picker'), { timeout: 8000 });
-  assert.match(await pg.textContent(tid('project-picker')), /Offline/);
+  // The header shows "Tanpa proyek" until the workspace has loaded, so wait for the name.
+  await pg.waitForFunction(() => /Offline/.test((document.querySelector('[data-testid="project-picker"]') || {}).textContent || ''), null, { timeout: 8000 });
   await pg.evaluate(() => { location.hash = '#/impor'; });
   await pg.setInputFiles(tid('import-file-input'), 'tests/fixtures/sample.ks');
   await pg.waitForFunction(() => /baris dimuat/.test(document.querySelector('[data-testid="toast"]').textContent), null, { timeout: 10000 });
