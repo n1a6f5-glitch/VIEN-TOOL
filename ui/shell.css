@@ -1,0 +1,124 @@
+/* ui/shell.css — layout of the app shell (ui/shell/) and the bridge that lets the old screens follow the
+   design tokens. Loaded last: tokens → base → components → styles (legacy) → shell. */
+
+/* Old variables → tokens, on :root so everything outside .legacy-host that still uses them (#db-banner,
+   .busy-overlay, .modal-bg, #toast) follows light/dark too. New components only read --v-*. */
+:root {
+  --bg: var(--v-bg);
+  --surface: var(--v-surface);
+  --surface-2: var(--v-surface-2);
+  --surface-3: var(--v-track);
+  --border: var(--v-line);
+  --border-strong: var(--v-line-strong);
+  --text: var(--v-text);
+  --text-muted: var(--v-muted);
+  /* The old dim grey was below 4.5:1 on its own background; muted text meets it in both modes. */
+  --text-dim: var(--v-muted);
+  --accent: var(--v-accent);
+  --accent-dim: var(--v-accent-soft);
+  --amber: var(--v-draft-text);
+  --red: var(--v-flag-text);
+  --mono: var(--v-font-mono);
+  --sans: var(--v-font-ui);
+}
+
+/* Small fixes for colours the old sheet hard-coded for its dark-only palette. */
+.btn.primary { color: var(--v-on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--v-accent-hover); border-color: var(--v-accent-hover); }
+.btn.danger { color: var(--v-flag-text); }
+.badge.ok { color: var(--v-done-text); }
+.badge.warn { color: var(--v-draft-text); }
+.badge.err { color: var(--v-flag-text); }
+.tag { color: var(--v-tag-fg); background: var(--v-tag-bg); border-color: var(--v-tag-line); }
+tbody td { border-bottom-color: var(--v-line); }
+.modal-bg, .busy-overlay { background: var(--v-backdrop); }
+
+/* Navigation belongs to the shell now; the old Translate sub-tab bar stays in the DOM, hidden. */
+.legacy-host .subtabs { display: none; }
+
+/* Shell layout. */
+.v-app { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
+.v-app-col { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.v-main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 18px 20px; }
+.v-page { max-width: 1080px; margin: 0 auto; }
+
+.v-header {
+  display: flex; align-items: center; gap: var(--v-s2); min-height: 56px; padding: 0 var(--v-s3);
+  background: var(--v-surface); border-bottom: 1px solid var(--v-line);
+}
+.v-brand { font-weight: 700; letter-spacing: 0.04em; color: var(--v-accent); }
+.v-header-project {
+  display: inline-flex; align-items: center; gap: var(--v-s1); min-height: var(--v-touch); max-width: 40vw;
+  padding: 0 var(--v-s2); border: 1px solid transparent; border-radius: var(--v-radius); background: transparent;
+  font-weight: 600; cursor: pointer;
+}
+.v-header-project:hover { background: var(--v-surface-2); }
+.v-pill {
+  padding: 4px 10px; border-radius: 999px; background: var(--v-surface-2); color: var(--v-muted);
+  font-size: var(--v-fs-12); white-space: nowrap;
+}
+.v-log-btn { position: relative; display: inline-flex; }
+.v-log-dot {
+  position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--v-flag-bar); box-shadow: 0 0 0 2px var(--v-surface); pointer-events: none;
+}
+.v-prog-strip { height: 3px; background: var(--v-track); flex: 0 0 auto; }
+.v-prog-strip > i { display: block; height: 100%; background: var(--v-accent); transition: width var(--v-dur) var(--v-ease); }
+
+.v-rail {
+  flex: 0 0 auto; width: 88px; display: flex; flex-direction: column; gap: var(--v-s1); padding: var(--v-s2);
+  overflow-y: auto; background: var(--v-surface); border-right: 1px solid var(--v-line);
+}
+.v-bottom-nav {
+  flex: 0 0 auto; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  background: var(--v-surface); border-top: 1px solid var(--v-line);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.v-nav-item {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 56px; padding: var(--v-s1); border: 0; border-radius: var(--v-radius); background: transparent;
+  color: var(--v-muted); font-size: var(--v-fs-12); text-decoration: none; cursor: pointer;
+}
+.v-nav-item:hover { color: var(--v-text); background: var(--v-surface-2); }
+.v-nav-item[aria-current="page"] { color: var(--v-on-accent-soft); background: var(--v-accent-soft); font-weight: 600; }
+.v-nav-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-nav-badge {
+  position: absolute; top: 4px; right: 6px; min-width: 18px; padding: 0 5px; border-radius: 999px;
+  background: var(--v-accent); color: var(--v-on-accent); font-size: 11px; line-height: 18px; text-align: center;
+}
+.v-more-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--v-s2); }
+.v-more-nav .v-nav-item { flex-direction: row; justify-content: flex-start; gap: var(--v-s2); padding: 0 var(--v-s3); font-size: var(--v-fs-14); border: 1px solid var(--v-line); }
+
+.v-project-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--v-s2); }
+.v-project-item {
+  display: flex; align-items: center; gap: var(--v-s2); width: 100%; min-height: 56px; padding: var(--v-s2) var(--v-s3);
+  border: 1px solid var(--v-line); border-radius: var(--v-radius); background: var(--v-surface); text-align: left; cursor: pointer;
+}
+.v-project-item:hover { background: var(--v-surface-2); }
+.v-project-item[aria-current="true"] { border-color: var(--v-accent); }
+.v-project-item .v-grow > span { display: block; }
+.v-project-name { font-weight: 600; }
+
+.v-log {
+  margin: 0; padding: var(--v-s3); max-height: 70vh; overflow: auto; border-radius: var(--v-radius);
+  background: var(--v-ctx); color: var(--v-text); font: var(--v-fs-12)/1.5 var(--v-font-mono);
+  white-space: pre-wrap; word-break: break-word;
+}
+
+/* The single toast region keeps the old #toast look; it sits above the bottom nav on narrow screens. */
+#toast { display: flex; align-items: center; gap: var(--v-s2); max-width: calc(100vw - 32px); }
+#toast.v-toast-sticky { pointer-events: auto; border-color: var(--v-flag-bar); }
+/* Narrow header: the project name and pill give way so the Log button never leaves the screen
+   (F2-E shortens the pill further). */
+.v-header-project, .v-pill { min-width: 0; flex: 0 1 auto; }
+.v-pill { overflow: hidden; text-overflow: ellipsis; }
+.v-header > .v-btn, .v-log-btn { flex: none; }
+@media (max-width: 599.98px) {
+  .v-header { gap: var(--v-s1); padding: 0 var(--v-s2); }
+  .v-brand { display: none; }
+  .v-header-project { max-width: none; }
+}
+@media (max-width: 899.98px) {
+  .v-main { padding: 12px; }
+  #toast { bottom: calc(72px + env(safe-area-inset-bottom)); }
+}

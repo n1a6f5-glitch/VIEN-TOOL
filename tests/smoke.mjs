@@ -46,16 +46,30 @@ async function watchBusy(pg) {
 }
 const busySeen = pg => pg.evaluate(() => window.__busySeen === true);
 
-async function newWorkspace(pg, name) {
+// Shell navigation: the rail (wide) or bottom nav holds nav-<route>; on narrow screens the rest sits in
+// the "Lainnya" sheet behind nav-more.
+async function go(pg, route) {
+  const item = pg.locator(tid('nav-' + route));
+  if (!(await item.isVisible())) await pg.click(tid('nav-more'));
+  await pg.click(tid('nav-' + route));
+  await pg.waitForSelector(`.legacy-host[data-route="${route}"]`);
+}
+
+async function openWorkspaceModal(pg) {
+  await pg.click(tid('project-picker'));
   await pg.click(tid('ws-open'));
+  await pg.waitForSelector(tid('modal-workspace'));
+}
+
+async function newWorkspace(pg, name) {
+  await openWorkspaceModal(pg);
   await pg.fill(tid('ws-new-name'), name);
   await pg.click(tid('ws-new'));
   await pg.waitForSelector(tid('modal-workspace'), { state: 'detached' });
 }
 
 async function openEditor(pg) {
-  await pg.click(tid('nav-translate'));
-  await pg.click(tid('subtab-editor'));
+  await go(pg, 'editor');
   await pg.waitForSelector(tid('entry-card'));
 }
 
@@ -70,10 +84,10 @@ async function run(viewport) {
 
   try {
     await pg.goto(base);
-    await pg.waitForSelector(tid('nav-extract'));
+    await pg.waitForSelector(tid('project-picker'));
 
     await newWorkspace(pg, 'Tes');
-    await pg.click(tid('nav-extract'));
+    await go(pg, 'impor');
     await watchBusy(pg);
     await pg.setInputFiles(tid('import-file-input'), 'tests/fixtures/sample.ks');
     const imp = await waitToast(pg, /baris dimuat/);
@@ -91,7 +105,7 @@ async function run(viewport) {
     await pg.waitForFunction(() => document.querySelectorAll('[data-testid="entry-card"]')[1].classList.contains('done'));
     ck(`${tag} second card marked done`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-done')).textContent()) === 'Reopen');
 
-    await pg.click(tid('ws-open'));
+    await openWorkspaceModal(pg);
     await pg.waitForFunction(() => /^Penyimpanan: [\d.]+ MB dari [\d.]+ MB \(persist: (ya|tidak)\)/.test((document.querySelector('[data-testid="ws-storage"]') || {}).textContent || ''), null, { timeout: 10000 });
     ck(`${tag} workspace modal shows storage usage and persist state`, true);
     const [bk] = await Promise.all([
@@ -104,7 +118,7 @@ async function run(viewport) {
     await pg.keyboard.press('Escape');
 
     await newWorkspace(pg, 'Tes 2');
-    await pg.click(tid('ws-open'));
+    await openWorkspaceModal(pg);
     await watchBusy(pg);
     await pg.setInputFiles(tid('ws-restore-input'), { name: 'rusak.zip', mimeType: 'application/zip', buffer: Buffer.from('bukan backup') });
     const bad = await waitToast(pg, /Bukan file backup VIEN TOOL yang valid/);
@@ -141,7 +155,7 @@ async function run(viewport) {
     await pg.waitForSelector(tid('entry-card'));
     ck(`${tag} translation is back after undo`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-tgt')).inputValue()) === TL);
 
-    await pg.click(tid('nav-repack'));
+    await go(pg, 'build');
     const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click(tid('repack-file'))]);
     const out = decode(fs.readFileSync(await dl.path()));
     ck(`${tag} repacked script contains the translation`, out.includes(TL), out.slice(0, 160));

@@ -1,6 +1,8 @@
-// ui/dom.js – DOM helpers, clipboard/download, busy guards, and collapsible logbar logger.
+// ui/dom.js – DOM helpers, clipboard/download, busy guards, and the log/status feed shown by the shell.
 import { html, render } from './components/preact.js';
 import { Busy, Spinner } from './components/progress.js';
+import { showToast } from './components/toast.js';
+import { appStore } from './store.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -25,14 +27,10 @@ export function h(tag, attrs = {}, ...kids) {
 export const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 export const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
 
-let toastTimer = null;
+// One toast mechanism: the old toast() feeds the component queue, which the shell shows in #toast.
+// The fixed 2600 ms timeout keeps the old behaviour for every message.
 export function toast(msg) {
-  const el = $('#toast');
-  if (!el) return;
-  el.textContent = msg;
-  el.classList.add('on');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('on'), 2600);
+  showToast(String(msg), { timeout: 2600 });
 }
 
 export function toastError(prefix, err) {
@@ -63,31 +61,35 @@ export async function copyText(txt, okMsg = 'Copied') {
   }
 }
 
+// The log lives in a module buffer (same 48k cap as before) and reaches the store at most once per
+// frame, so a burst of lines during an import re-renders the Log sheet once.
+let logBuf = '';
+let logErr = false;
+let flushQueued = false;
+const nextFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
+
+function flushLog() {
+  flushQueued = false;
+  appStore.set(logErr ? { log: logBuf, logErr: true } : { log: logBuf });
+  logErr = false;
+}
+
 export function logOut(line) {
-  const body = $('#console-body');
-  const last = $('#log-last');
   const now = new Date();
   const ts = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
-  const text = `[${ts}] ${line}`;
-  if (last) last.textContent = text;
-  if (!body) return;
-  body.textContent += text + '\n';
-  if (body.textContent.length > 48000) body.textContent = body.textContent.slice(-40000);
-  body.scrollTop = body.scrollHeight;
+  logBuf += `[${ts}] ${line}\n`;
+  if (logBuf.length > 48000) logBuf = logBuf.slice(-40000);
+  if (String(line).startsWith('[ERR]')) logErr = true;
+  if (!flushQueued) { flushQueued = true; nextFrame(flushLog); }
 }
 
 export function clearConsole() {
-  const body = $('#console-body');
-  const last = $('#log-last');
-  if (body) body.textContent = '';
-  if (last) last.textContent = '';
+  logBuf = '';
+  appStore.set({ log: '', logErr: false });
 }
 
 export function setStatus(text, mode = 'ready') {
-  const dot = $('#status-dot');
-  const lbl = $('#status-text');
-  if (dot) dot.className = 'status-dot' + (mode === 'busy' ? ' busy' : mode === 'err' ? ' err' : '');
-  if (lbl) lbl.textContent = text;
+  appStore.set({ status: { text, mode } });
 }
 
 // Two call shapes, both drawn by the design-system Busy/Spinner components (ui/components/progress.js):

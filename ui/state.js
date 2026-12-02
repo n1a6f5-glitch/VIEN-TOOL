@@ -1,6 +1,8 @@
-// ui/state.js – Shared workspace state, 4-tab topbar router, and persistent default workspace.
+// ui/state.js – Shared workspace state, the legacy-screen host bridge, and the persistent default workspace.
+// The shell (ui/shell/) owns navigation; render() redraws only the active old screen's container.
 import * as P from '../core/project.js';
-import { $, h, lsGet, lsSet, logOut } from './dom.js';
+import { h, lsGet, lsSet, logOut } from './dom.js';
+import { appStore } from './store.js';
 
 export const ctx = {
   store: null,
@@ -80,36 +82,36 @@ export async function refreshStats() {
   const files = await P.listFiles(ctx.store, ctx.proj.id);
   const s = ctx.proj.stats || { total: 0, done: 0 };
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
-  const meta = $('#status-meta');
-  if (meta) meta.textContent = `${files.length} files · ${s.done}/${s.total} (${pct}%)`;
-  const pctFill = $('#bar-fill');
-  if (pctFill) pctFill.style.width = `${pct}%`;
+  setIfChanged('project', { id: ctx.proj.id, name: ctx.proj.name });
+  setIfChanged('stats', { files: files.length, total: s.total || 0, done: s.done || 0, todo: s.todo || 0, pct });
   return { files, stats: s };
 }
 
+// Shallow equality so the store only changes (and the header only re-renders) on a real difference.
+function setIfChanged(key, value) {
+  const cur = appStore.get()[key];
+  const same = cur && Object.keys(cur).length === Object.keys(value).length && Object.keys(value).every(k => Object.is(cur[k], value[k]));
+  if (!same) appStore.set({ [key]: value });
+}
+
+// Kept for the old screens, which call it after saving a line: it now only refreshes the store
+// (progress pill and nav badges) instead of rebuilding a nav bar.
 export async function renderNav() {
-  const nav = $('#nav');
-  if (!nav) return;
   const info = await refreshStats();
-  const fileCount = info ? info.files.length : 0;
-  const todoCount = info ? (info.stats.todo || 0) : 0;
+  if (!info) return;
+  const badges = {};
+  if (info.files.length) badges.impor = info.files.length;
+  if (info.stats.todo) badges.editor = info.stats.todo;
+  if (ctx.activeArchive) badges.arsip = ctx.activeArchive.entries.length;
+  setIfChanged('badges', badges);
+}
 
-  nav.replaceChildren(...TOOLS.map(t => {
-    let badge = '';
-    if (t.id === 'extract' && fileCount) badge = String(fileCount);
-    else if (t.id === 'translate' && todoCount) badge = String(todoCount);
-    else if (t.id === 'archive' && ctx.activeArchive) badge = String(ctx.activeArchive.entries.length);
-
-    return h('button', {
-      class: 'nav-item' + (S.tool === t.id ? ' on' : ''),
-      'data-testid': 'nav-' + t.id,
-      onclick: () => {
-        S.tool = t.id;
-        lsSet('vien.tool', t.id);
-        render();
-      }
-    }, t.label, badge ? h('span', { class: 'nav-badge' }, badge) : null);
-  }));
+// Opens another workspace the same way the Workspace modal's "Open" button does.
+export async function switchProject(id) {
+  ctx.proj = await P.ensureMigrated(ctx.store, id);
+  lsSet('vien.pid', ctx.proj.id);
+  markQcDirty();
+  await render();
 }
 
 export function sanitizeScope(files) {
@@ -149,17 +151,50 @@ export function buildScopeSelect(files, onChange) {
   return sel;
 }
 
+// Legacy host bridge. LegacyHost (ui/shell/legacy-host.js) hands its element over while an old screen's
+// route is active; render() then draws only into that element.
+let legacyEl = null;
+let drawGen = 0;
+let applied = { tool: S.tool, subtab: S.subtab };
+let legacyNavigator = null;
+
+// fn(tool, subtab) → true when it navigated to the route showing that screen (the new route draws itself).
+export function setLegacyNavigator(fn) { legacyNavigator = fn; }
+
+export function mountLegacyHost(el, legacy) {
+  legacyEl = el;
+  S.tool = legacy.tool;
+  if (legacy.subtab) S.subtab = legacy.subtab;
+  lsSet('vien.tool', S.tool);
+  lsSet('vien.subtab', S.subtab);
+  applied = { tool: S.tool, subtab: S.subtab };
+  return render();
+}
+
+export function unmountLegacyHost(el) {
+  if (legacyEl !== el) return;
+  legacyEl = null;
+  drawGen++;
+}
+
 export async function render() {
-  const view = $('#view');
-  if (!view || !ctx.store) return;
+  if (!ctx.store) return;
   if (!ctx.proj) await ensureWorkspace();
   await renderNav();
+  // Old screens switch screens by changing S.tool / S.subtab and calling render(); that is a navigation now.
+  const asked = S.tool !== applied.tool || (S.tool === 'translate' && S.subtab !== applied.subtab);
+  if (asked && legacyNavigator && legacyNavigator(S.tool, S.subtab)) return;
+  if (!legacyEl) return;
+  // Each draw gets a fresh container, like the old full render. The generation number marks older draws
+  // still awaiting data as stale: their container is already detached, so they can never double the screen.
+  const gen = ++drawGen;
   const container = h('div', { class: 'container' });
-  view.replaceChildren(container);
+  legacyEl.replaceChildren(container);
+  applied = { tool: S.tool, subtab: S.subtab };
   const fn = routes[S.tool] || routes.extract;
   try {
     if (fn) await fn(container);
   } catch (err) {
-    logOut(`[ERR] ${S.tool}: ${err && err.message ? err.message : String(err)}`);
+    if (gen === drawGen) logOut(`[ERR] ${S.tool}: ${err && err.message ? err.message : String(err)}`);
   }
 }
