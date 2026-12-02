@@ -1,4 +1,7 @@
 // ui/dom.js – DOM helpers, clipboard/download, busy guards, and collapsible logbar logger.
+import { html, render } from './components/preact.js';
+import { Busy, Spinner } from './components/progress.js';
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 
 export function h(tag, attrs = {}, ...kids) {
@@ -87,21 +90,27 @@ export function setStatus(text, mode = 'ready') {
   if (lbl) lbl.textContent = text;
 }
 
-// Two call shapes:
-//   withBusy(label, fn, { onProgress })  — overlay mode. Stable API: F2 swaps the look for a design-system
-//     component but keeps this signature and data-testid="busy". fn receives progress({ done, total, label })
-//     which updates the overlay text (and forwards to onProgress); progress({ text }) shows `text` as-is, e.g.
-//     a temporary phase such as a safety snapshot, until the next call. Errors are shown via toastError and
-//     swallowed (returns undefined) so onclick handlers never leak unhandled rejections. While one overlay
-//     operation runs, further overlay calls are ignored to block double clicks.
-//   withBusy(btn, busyLabel, fn)  — legacy button mode, kept unchanged until F2 migrates its callers.
+// Two call shapes, both drawn by the design-system Busy/Spinner components (ui/components/progress.js):
+//   withBusy(label, fn, { onProgress })  — overlay mode. Stable API with data-testid="busy" / "busy-label".
+//     fn receives progress({ done, total, label }) which updates the overlay text (and forwards to
+//     onProgress); progress({ text }) shows `text` as-is, e.g. a temporary phase such as a safety snapshot,
+//     until the next call. Errors are shown via toastError and swallowed (returns undefined) so onclick
+//     handlers never leak unhandled rejections. While one overlay operation runs, further overlay calls are
+//     ignored to block double clicks.
+//   withBusy(btn, busyLabel, fn)  — button mode: disables the button and shows a spinner + busyLabel inside it.
+//     Unlike overlay mode, errors propagate to the caller; existing callers rely on that.
 let busyActive = false;
 export async function withBusy(btn, busyLabel, fn) {
   if (typeof btn === 'string') return withBusyOverlay(btn, busyLabel, fn || {});
   const prevText = btn ? btn.textContent : '';
   if (btn) {
     btn.disabled = true;
-    if (busyLabel) btn.textContent = busyLabel;
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = busyLabel || prevText;
+    const spin = document.createElement('span');
+    spin.className = 'v-btn-busy-spin';
+    render(html`<${Spinner} size="sm" />`, spin);
+    btn.prepend(spin);
   }
   setStatus(busyLabel || 'Working...', 'busy');
   try {
@@ -109,6 +118,7 @@ export async function withBusy(btn, busyLabel, fn) {
   } finally {
     if (btn) {
       btn.disabled = false;
+      btn.removeAttribute('aria-busy');
       btn.textContent = prevText;
     }
     setStatus('Ready', 'ready');
@@ -118,15 +128,16 @@ export async function withBusy(btn, busyLabel, fn) {
 async function withBusyOverlay(label, fn, { onProgress } = {}) {
   if (busyActive) return undefined;
   busyActive = true;
-  const text = h('span', { 'data-testid': 'busy-label' }, label);
-  const overlay = h('div', { class: 'busy-overlay', 'data-testid': 'busy', role: 'status', 'aria-live': 'polite' },
-    h('div', { class: 'busy-card' }, h('span', { class: 'busy-spin', 'aria-hidden': 'true' }), text));
-  document.body.append(overlay);
+  const host = document.createElement('div');
+  document.body.append(host);
+  // Preact renders synchronously here, so the label is in the DOM as soon as paint() returns.
+  const paint = text => render(html`<${Busy} label=${text} />`, host);
+  paint(label);
   setStatus(label, 'busy');
   const progress = p => {
-    if (p && typeof p.text === 'string') { text.textContent = p.text; return; }
+    if (p && typeof p.text === 'string') { paint(p.text); return; }
     const { done, total, label: unit } = p || {};
-    text.textContent = total > 0 ? `${label} — ${unit ? unit + ' ' : ''}${done}/${total}` : label;
+    paint(total > 0 ? `${label} — ${unit ? unit + ' ' : ''}${done}/${total}` : label);
     if (onProgress) onProgress(p);
   };
   try {
@@ -135,7 +146,8 @@ async function withBusyOverlay(label, fn, { onProgress } = {}) {
     toastError(label.replace(/[….]+$/, ''), err);
     return undefined;
   } finally {
-    overlay.remove();
+    render(null, host);
+    host.remove();
     busyActive = false;
     setStatus('Ready', 'ready');
   }
