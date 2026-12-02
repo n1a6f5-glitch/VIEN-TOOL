@@ -3,7 +3,7 @@
 import * as P from '../core/project.js';
 import { h, lsGet, lsSet, logOut } from './dom.js';
 import { appStore } from './store.js';
-import { langOf, txtHintOf, newProjectSettings, migrateLegacyPrefs } from './prefs.js';
+import { langOf, txtHintOf, newProjectSettings, runPrefsMigration } from './prefs.js';
 
 export const ctx = {
   store: null,
@@ -83,15 +83,22 @@ export async function ensureWorkspace(preferredId = null) {
   }
   ctx.proj = await P.ensureMigrated(ctx.store, p.id);
   lsSet('vien.pid', ctx.proj.id);
-  const mig = migrateLegacyPrefs(ctx.proj.settings, ls);
-  if (mig) {
-    for (const other of list) {
-      if (other.id === ctx.proj.id) continue;
-      const rec = await P.ensureMigrated(ctx.store, other.id);
-      rec.settings = { ...(rec.settings || {}), ...mig.every };
-      await ctx.store.put('projects', rec);
-    }
-    await saveProjectSettings({ ...mig.every, ...mig.active });
+  const activeId = ctx.proj.id;
+  try {
+    await runPrefsMigration(ctx.proj.settings, ls, {
+      writeOthers: async every => {
+        for (const other of list) {
+          if (other.id === activeId) continue;
+          const rec = await P.ensureMigrated(ctx.store, other.id);
+          rec.settings = { ...(rec.settings || {}), ...every };
+          await ctx.store.put('projects', rec);
+        }
+      },
+      writeActive: saveProjectSettings
+    });
+  } catch (err) {
+    // The workspace still opens; the migration is not marked done, so the next load retries it.
+    logOut(`[ERR] Migrasi pengaturan lama gagal: ${err && err.message ? err.message : String(err)}`);
   }
   syncProjectPrefs();
   return ctx.proj;

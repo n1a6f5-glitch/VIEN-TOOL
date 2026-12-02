@@ -4,7 +4,7 @@ import { createStore } from '../ui/store.js';
 import { ROUTES, parseHash, routeFromLegacy, routeForLegacyState, initialRoute, legacyFor } from '../ui/router.js';
 import { groupByFolder, firstUnfinished } from '../ui/shell/home-data.js';
 import { filterCommands, isPaletteKey } from '../ui/shell/commands.js';
-import { migrateLegacyPrefs, txtHintOf, langOf, newProjectSettings } from '../ui/prefs.js';
+import { migrateLegacyPrefs, runPrefsMigration, txtHintOf, langOf, newProjectSettings } from '../ui/prefs.js';
 
 let pass = 0, fail = 0;
 const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('FAIL  ' + n + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 6).join('\n     ')); } };
@@ -126,11 +126,31 @@ await t('home: files group by folder with summed stats; resume picks the first f
 
 await t('prefs: vien.engine/vien.lang move into projects once and the old keys stay', async () => {
   const ls = memLs({ 'vien.engine': 'kirikiri', 'vien.lang': 'en' });
-  const mig = migrateLegacyPrefs({ promptLang: 'id' }, ls);
+  const writes = [];
+  const writers = { writeOthers: async p => { writes.push(['others', p]); }, writeActive: async p => { writes.push(['active', p]); } };
+  const mig = await runPrefsMigration({ promptLang: 'id' }, ls, writers);
   assert.deepEqual(mig, { active: { txtHint: 'kirikiri' }, every: { promptLang: 'en', qcPromptLang: 'en' } });
+  assert.deepEqual(writes, [['others', { promptLang: 'en', qcPromptLang: 'en' }], ['active', { promptLang: 'en', qcPromptLang: 'en', txtHint: 'kirikiri' }]]);
+  assert.equal(ls.get('vien.prefsMigrated'), '1');
   assert.equal(ls.get('vien.engine'), 'kirikiri');
   assert.equal(ls.get('vien.lang'), 'en');
-  assert.equal(migrateLegacyPrefs({}, ls), null, 'second run does nothing');
+  assert.equal(await runPrefsMigration({}, ls, writers), null, 'second run does nothing');
+  assert.equal(writes.length, 2);
+});
+
+await t('prefs: a failed project write leaves the migration unmarked so the next load retries it', async () => {
+  const ls = memLs({ 'vien.engine': 'artemis', 'vien.lang': 'en' });
+  const ok = async () => {};
+  const boom = async () => { throw new Error('put failed'); };
+  await assert.rejects(runPrefsMigration({}, ls, { writeOthers: boom, writeActive: ok }), /put failed/);
+  assert.equal(ls.get('vien.prefsMigrated'), null, 'marked after a failed write to the other projects');
+  await assert.rejects(runPrefsMigration({}, ls, { writeOthers: ok, writeActive: boom }), /put failed/);
+  assert.equal(ls.get('vien.prefsMigrated'), null, 'marked after a failed write to the active project');
+  let active = null;
+  const mig = await runPrefsMigration({}, ls, { writeOthers: ok, writeActive: async p => { active = p; } });
+  assert.deepEqual(active, { promptLang: 'en', qcPromptLang: 'en', txtHint: 'artemis' }, 'the retry writes the same patch');
+  assert.ok(mig);
+  assert.equal(ls.get('vien.prefsMigrated'), '1');
 });
 
 await t('prefs: without old keys the language stays id (the old default) and .txt is auto', async () => {
