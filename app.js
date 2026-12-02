@@ -2,6 +2,7 @@
 import { createStore } from './core/db.js';
 import { createSnapshotManager, opfsDirProvider } from './core/snapshot.js';
 import { VERSION } from './core/version.js';
+import { listFiles } from './core/project.js';
 import { html, render as mount } from './ui/components/preact.js';
 import { subscribeToasts } from './ui/components/toast.js';
 import { lsGet, lsSet, logOut } from './ui/dom.js';
@@ -54,6 +55,9 @@ function dbBanner(text) {
 
   await ensureWorkspace();
   logOut(`VIEN v${VERSION} ready.`);
-  if (!parseHash(location.hash)) navigate(initialRoute(location.hash, { get: lsGet, set: lsSet }), { replace: true });
+  if (!parseHash(location.hash)) {
+    const hasFiles = (await listFiles(ctx.store, ctx.proj.id)).length > 0;
+    navigate(initialRoute(location.hash, { get: lsGet, set: lsSet }, { hasFiles }), { replace: true });
+  }
   mount(html`<${App} />`, document.getElementById('root'));
 })();

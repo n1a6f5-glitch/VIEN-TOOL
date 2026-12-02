@@ -61,6 +61,8 @@ const SHELL = [
   './ui/shell.css',
   './ui/shell/app.js',
   './ui/shell/header.js',
+  './ui/shell/home-data.js',
+  './ui/shell/home.js',
   './ui/shell/legacy-host.js',
   './ui/shell/log-sheet.js',
   './ui/shell/placeholder.js',

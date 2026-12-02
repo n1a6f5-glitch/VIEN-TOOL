@@ -46,8 +46,8 @@ export function routeForLegacyState(current, tool, subtab) {
 }
 
 // ls: { get(key), set(key, value) }. Hash wins; then a one-time migration of the old keys (the old keys
-// are kept); then the last route; then the default.
-export function initialRoute(hash, ls) {
+// are kept); then the last route; then Beranda when the project has files, Impor when it is empty.
+export function initialRoute(hash, ls, { hasFiles = false } = {}) {
   const fromHash = parseHash(hash);
   if (fromHash) return fromHash;
   if (ls.get('vien.routeMigrated') !== '1') {
@@ -56,7 +56,8 @@ export function initialRoute(hash, ls) {
     if (migrated) return migrated;
   }
   const last = ls.get('vien.route');
-  return isRoute(last) ? last : DEFAULT_ROUTE;
+  if (isRoute(last)) return last;
+  return hasFiles ? 'beranda' : DEFAULT_ROUTE;
 }
 
 export function currentRoute() {

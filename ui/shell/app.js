@@ -13,7 +13,8 @@ import { dismissToast } from '../components/toast.js';
 import { Header, ProjectSheet } from './header.js';
 import { LogSheet } from './log-sheet.js';
 import { LegacyHost } from './legacy-host.js';
-import { HomePlaceholder, SettingsPlaceholder } from './placeholder.js';
+import { SettingsPlaceholder } from './placeholder.js';
+import { Home } from './home.js';
 import { t } from '../strings.js';
 
 const BOTTOM = ['beranda', 'editor', 'batch', 'cek', 'build'];
@@ -102,7 +103,7 @@ export function App() {
   const fromMore = () => setMoreOpen(false);
 
   let screen;
-  if (route === 'beranda') screen = html`<${HomePlaceholder} />`;
+  if (route === 'beranda') screen = html`<${Home} />`;
   else if (route === 'pengaturan') screen = html`<${SettingsPlaceholder} />`;
   else screen = html`<${LegacyHost} key=${route} route=${route} />`;
 

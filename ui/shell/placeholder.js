@@ -1,23 +1,12 @@
-// ui/shell/placeholder.js — temporary Beranda and Pengaturan screens until F2-D builds the real ones.
+// ui/shell/placeholder.js — temporary Pengaturan screen until F2-D builds the real one.
 // Pengaturan keeps the two header selectors that index.html used to carry (.txt engine hint and target
 // language) with exactly their old behaviour, plus the Formats and Workspace modals, so nothing is lost.
 import { html, useState } from '../components/preact.js';
-import { Button, EmptyState, Select } from '../components/index.js';
+import { Button, Select } from '../components/index.js';
 import { lsSet, logOut } from '../dom.js';
 import { ctx, S, render } from '../state.js';
 import { openFormatsModal, openWorkspaceModal } from '../modal.js';
-import { navigate } from '../router.js';
 import { t } from '../strings.js';
-
-export function HomePlaceholder() {
-  return html`<div class="v-page">
-    <${EmptyState} icon="home" title=${t('home.title')} body=${t('home.body')}
-      action=${html`<div class="v-row">
-        <${Button} variant="primary" icon="import" onClick=${() => navigate('impor')} data-testid="home-import">${t('home.import')}</${Button}>
-        <${Button} icon="editor" onClick=${() => navigate('editor')}>${t('home.editor')}</${Button}>
-      </div>`} />
-  </div>`;
-}
 
 const ENGINE_OPTIONS = () => [
   { value: 'auto', label: t('settings.txtHint.auto') },

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createStore } from '../ui/store.js';
 import { ROUTES, parseHash, routeFromLegacy, routeForLegacyState, initialRoute, legacyFor } from '../ui/router.js';
+import { groupByFolder, firstUnfinished } from '../ui/shell/home-data.js';
 
 let pass = 0, fail = 0;
 const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('FAIL  ' + n + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 6).join('\n     ')); } };
@@ -95,6 +96,30 @@ await t('router: a hash on first load still marks nothing and wins', async () =>
   assert.equal(initialRoute('#/editor', ls), 'editor');
   assert.equal(ls.get('vien.routeMigrated'), null);
   assert.equal(initialRoute('', ls), 'build');
+});
+
+await t('router: without hash or last route, Beranda when the project has files, Impor when empty', async () => {
+  const ls = memLs({ 'vien.routeMigrated': '1' });
+  assert.equal(initialRoute('', ls, { hasFiles: true }), 'beranda');
+  assert.equal(initialRoute('', ls, { hasFiles: false }), 'impor');
+  assert.equal(initialRoute('', ls), 'impor');
+  ls.set('vien.route', 'kamus');
+  assert.equal(initialRoute('', ls, { hasFiles: true }), 'kamus', 'the last route still wins');
+});
+
+await t('home: files group by folder with summed stats; resume picks the first file with todo', async () => {
+  const st = (todo, done) => ({ total: todo + done, todo, draft: 0, done, flag: 0 });
+  const files = [
+    { id: 'a', path: 'a.ks', stats: st(0, 3) },
+    { id: 'b', path: 'scn/b.ks', stats: st(0, 2) },
+    { id: 'c', path: 'scn/c.ks', stats: st(4, 1) },
+    { id: 'd', path: 'd.ks', stats: st(2, 0) }
+  ];
+  const groups = groupByFolder(files);
+  assert.deepEqual(groups.map(g => [g.dir, g.files.map(f => f.id)]), [['', ['a', 'd']], ['scn', ['b', 'c']]]);
+  assert.deepEqual(groups[1].stats, { total: 7, todo: 4, draft: 0, done: 3, flag: 0 });
+  assert.equal(firstUnfinished(files).id, 'c');
+  assert.equal(firstUnfinished([files[0]]), null);
 });
 
 console.log(`\nui-store tests: ${pass} passed, ${fail} failed`);

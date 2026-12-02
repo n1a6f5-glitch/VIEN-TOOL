@@ -83,7 +83,7 @@ export async function refreshStats() {
   const s = ctx.proj.stats || { total: 0, done: 0 };
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
   setIfChanged('project', { id: ctx.proj.id, name: ctx.proj.name });
-  setIfChanged('stats', { files: files.length, total: s.total || 0, done: s.done || 0, todo: s.todo || 0, pct });
+  setIfChanged('stats', { files: files.length, total: s.total || 0, done: s.done || 0, todo: s.todo || 0, draft: s.draft || 0, flag: s.flag || 0, pct });
   return { files, stats: s };
 }
 
