@@ -34,7 +34,7 @@ export function toast(msg) {
 }
 
 export function toastError(prefix, err) {
-  const msg = err && err.message ? err.message : String(err || 'Unknown error');
+  const msg = err && err.message ? err.message : String(err || 'Galat tidak diketahui');
   toast(`${prefix}: ${msg}`);
   logOut(`[ERR] ${prefix}: ${msg}`);
 }
@@ -50,13 +50,13 @@ export function download(name, data, mime = 'application/octet-stream') {
   setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 600);
 }
 
-export async function copyText(txt, okMsg = 'Copied') {
+export async function copyText(txt, okMsg = 'Disalin') {
   try {
     await navigator.clipboard.writeText(txt);
     toast(okMsg);
     return true;
   } catch (e) {
-    toast('Clipboard blocked — copy manually');
+    toast('Clipboard diblokir — salin manual');
     return false;
   }
 }
@@ -114,7 +114,7 @@ export async function withBusy(btn, busyLabel, fn) {
     render(html`<${Spinner} size="sm" />`, spin);
     btn.prepend(spin);
   }
-  setStatus(busyLabel || 'Working...', 'busy');
+  setStatus(busyLabel || 'Memproses…', 'busy');
   try {
     return await fn();
   } finally {
@@ -123,7 +123,7 @@ export async function withBusy(btn, busyLabel, fn) {
       btn.removeAttribute('aria-busy');
       btn.textContent = prevText;
     }
-    setStatus('Ready', 'ready');
+    setStatus('Siap', 'ready');
   }
 }
 
@@ -151,11 +151,11 @@ async function withBusyOverlay(label, fn, { onProgress } = {}) {
     render(null, host);
     host.remove();
     busyActive = false;
-    setStatus('Ready', 'ready');
+    setStatus('Siap', 'ready');
   }
 }
 
-export function createProgressBox(labelText = 'Processing...') {
+export function createProgressBox(labelText = 'Memproses…') {
   const lbl = h('div', { class: 'dim' }, labelText);
   const fill = h('div', { class: 'prog-fill' });
   const box = h('div', { class: 'prog-box' }, lbl, h('div', { class: 'prog-bar' }, fill));

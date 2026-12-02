@@ -103,7 +103,7 @@ async function run(viewport) {
     await card2.locator(tid('entry-tgt')).fill(TL);
     await card2.locator(tid('entry-done')).click();
     await pg.waitForFunction(() => document.querySelectorAll('[data-testid="entry-card"]')[1].classList.contains('done'));
-    ck(`${tag} second card marked done`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-done')).textContent()) === 'Reopen');
+    ck(`${tag} second card marked done`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-done')).textContent()) === 'Buka lagi');
 
     await openWorkspaceModal(pg);
     await pg.waitForFunction(() => /^Penyimpanan: [\d.]+ MB dari [\d.]+ MB \(persist: (ya|tidak)\)/.test((document.querySelector('[data-testid="ws-storage"]') || {}).textContent || ''), null, { timeout: 10000 });
@@ -127,8 +127,8 @@ async function run(viewport) {
 
     await watchBusy(pg);
     await pg.setInputFiles(tid('ws-restore-input'), bkPath);
-    const rs = await waitToast(pg, /Restored/);
-    const m = /\((\d+) lines\)/.exec(rs);
+    const rs = await waitToast(pg, /Dipulihkan "/);
+    const m = /\((\d+) baris\)/.exec(rs);
     ck(`${tag} restore toast reports the same line count`, !!m && Number(m[1]) === lines, rs);
     await pg.waitForSelector(tid('busy'), { state: 'detached', timeout: 10000 });
     ck(`${tag} restore shows busy overlay and hides it afterwards`, await busySeen(pg) && !(await pg.$(tid('busy'))));
@@ -137,19 +137,19 @@ async function run(viewport) {
     ck(`${tag} restored workspace keeps the translation`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-tgt')).inputValue()) === TL);
 
     await pg.click(tid('fix-tags'));
-    const fx = await waitToast(pg, /Fixed tags on \d+ lines/);
-    ck(`${tag} fix all tags runs`, /Fixed tags on \d+ lines/.test(fx), fx);
+    const fx = await waitToast(pg, /Tag diperbaiki di \d+ baris/);
+    ck(`${tag} fix all tags runs`, /Tag diperbaiki di \d+ baris/.test(fx), fx);
 
     await pg.click(tid('find-replace-open'));
     await pg.fill(tid('fr-find'), 'Selamat');
     await pg.fill(tid('fr-replace'), 'Halo');
-    await pg.waitForFunction(() => /1 occurrences in 1 lines/.test(document.querySelector('[data-testid="fr-info"]').textContent));
+    await pg.waitForFunction(() => /1 kemunculan di 1 baris/.test(document.querySelector('[data-testid="fr-info"]').textContent));
     await pg.click(tid('fr-apply'));
-    await pg.waitForFunction(() => /^Replaced/.test(document.querySelector('[data-testid="fr-result"]').textContent));
-    ck(`${tag} find & replace replaces one occurrence`, /Replaced 1 occurrences in 1 lines/.test(await pg.textContent(tid('fr-result'))), await pg.textContent(tid('fr-result')));
+    await pg.waitForFunction(() => /^Diganti/.test(document.querySelector('[data-testid="fr-result"]').textContent));
+    ck(`${tag} find & replace replaces one occurrence`, /Diganti 1 kemunculan di 1 baris/.test(await pg.textContent(tid('fr-result'))), await pg.textContent(tid('fr-result')));
     await pg.click(tid('fr-undo'));
-    await pg.waitForFunction(() => /^Restored/.test(document.querySelector('[data-testid="fr-result"]').textContent));
-    ck(`${tag} undo restores one line`, /Restored 1 lines/.test(await pg.textContent(tid('fr-result'))), await pg.textContent(tid('fr-result')));
+    await pg.waitForFunction(() => /^Dikembalikan/.test(document.querySelector('[data-testid="fr-result"]').textContent));
+    ck(`${tag} undo restores one line`, /Dikembalikan 1 baris/.test(await pg.textContent(tid('fr-result'))), await pg.textContent(tid('fr-result')));
     await pg.click(tid('fr-close'));
     await pg.waitForSelector(tid('modal-find-replace'), { state: 'detached' });
     await pg.waitForSelector(tid('entry-card'));

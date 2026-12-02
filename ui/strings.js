@@ -63,7 +63,7 @@ export const STRINGS = {
   'projects.active': 'Aktif',
   'projects.lines': '{done}/{total} baris',
   'projects.open': 'Buka proyek {name}',
-  'projects.manage': 'Kelola workspace…',
+  'projects.manage': 'Kelola proyek…',
 
   'log.title': 'Log',
   'log.copy': 'Salin log',

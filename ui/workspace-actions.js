@@ -12,7 +12,7 @@ import { toast, download, withBusy, logOut, lsSet } from './dom.js';
 import { ctx, render, renderNav, markQcDirty, defaultProjectSettings } from './state.js';
 
 export async function createWorkspace(name) {
-  const p = await P.createProject(ctx.store, String(name || '').trim() || 'Workspace', defaultProjectSettings());
+  const p = await P.createProject(ctx.store, String(name || '').trim() || 'Proyek', defaultProjectSettings());
   ctx.proj = p;
   lsSet('vien.pid', p.id);
   markQcDirty();
@@ -33,7 +33,7 @@ export function backupWorkspace(pid) {
   return withBusy('Membuat backup…', async progress => {
     const bk = await W.backupProject(ctx.store, pid, { onProgress: progress });
     download(bk.filename, bk.blob, bk.mime);
-    toast(`Backed up ${bk.filename}`);
+    toast(`Backup tersimpan: ${bk.filename}`);
   });
 }
 
@@ -41,17 +41,17 @@ export function restoreWorkspace(file, done) {
   return withBusy('Memulihkan backup…', async progress => {
     const res = await W.restoreProject(ctx.store, file, { onProgress: progress });
     ctx.proj = await P.ensureMigrated(ctx.store, res.project.id);
-    toast(`Restored "${res.project.name}" (${res.entries} lines)`);
+    toast(`Dipulihkan "${res.project.name}" (${res.entries} baris)`);
     if (done) done();
     await render();
   });
 }
 
 export function deleteWorkspace(pid, done) {
-  return withBusy('Menghapus workspace…', async () => {
+  return withBusy('Menghapus proyek…', async () => {
     await P.deleteProject(ctx.store, pid);
     if (ctx.snapshots) {
-      try { await ctx.snapshots.deleteProjectSnapshots(pid); } catch (e) { logOut(`Snapshot workspace tidak terhapus: ${e.message || e}`); }
+      try { await ctx.snapshots.deleteProjectSnapshots(pid); } catch (e) { logOut(`Snapshot proyek tidak terhapus: ${e.message || e}`); }
     }
     if (ctx.proj && ctx.proj.id === pid) ctx.proj = null;
     if (done) done();

@@ -58,7 +58,7 @@ function dbBanner(text) {
   initSwUpdates();
 
   await ensureWorkspace();
-  logOut(`VIEN v${VERSION} ready.`);
+  logOut(`VIEN v${VERSION} siap.`);
   if (!parseHash(location.hash)) {
     const hasFiles = (await listFiles(ctx.store, ctx.proj.id)).length > 0;
     navigate(initialRoute(location.hash, { get: lsGet, set: lsSet }, { hasFiles }), { replace: true });

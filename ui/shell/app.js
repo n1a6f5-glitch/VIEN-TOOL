@@ -108,7 +108,7 @@ function paletteCommands({ openLog, openProjects }) {
     { id: 'fix-tags', label: t('palette.fixTags'), keywords: 'tag perbaiki', run: () => withBusy(t('palette.fixTagsBusy'), async () => {
       const n = await P.fixAllTags(ctx.store, ctx.proj.id, {});
       markQcDirty();
-      logOut(`Auto-fixed <T#> tags on ${n} entries.`);
+      logOut(`Tag <T#> diperbaiki otomatis di ${n} baris.`);
       toast(t('palette.fixTagsDone', { n }));
       await redraw();
     }) },

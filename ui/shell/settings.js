@@ -114,13 +114,13 @@ export function Settings({ onOpenProjects }) {
   const onLang = async e => {
     const v = val(e) === 'en' ? 'en' : 'id';
     await save({ promptLang: v, qcPromptLang: v });
-    logOut(`Target language: ${v.toUpperCase()}`);
+    logOut(`Bahasa target: ${v.toUpperCase()}`);
   };
   const onBatchSize = e => save({ batchSize: Math.max(10, parseInt(val(e), 10) || 300) });
   const onWrapWidth = e => save({ wrapWidth: Math.max(0, parseInt(val(e), 10) || 0) });
   const onTxtHint = async e => {
     await save({ txtHint: val(e) });
-    logOut(`Engine: ${txtHintOf(ctx.proj.settings)}`);
+    logOut(`Format .txt: ${txtHintOf(ctx.proj.settings)}`);
   };
   const setGlobal = (key, lsKey, value, stored) => {
     S[key] = value;

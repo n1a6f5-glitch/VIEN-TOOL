@@ -21,7 +21,7 @@ export async function renderRepack(v) {
   const srcPathInp = h('input', {
     class: 'inp grow', readOnly: true,
     placeholder: 'Pilih atau drag folder / file script sumber...',
-    value: files.length ? `${files.length} file siap di workspace` : ''
+    value: files.length ? `${files.length} file siap di proyek` : ''
   });
 
   async function loadSourceFiles(items) {
@@ -64,9 +64,9 @@ export async function renderRepack(v) {
     class: 'inp',
     onchange: async () => { p.settings.quoteMode = qmSel.value; await ctx.store.put('projects', p); }
   },
-    h('option', { value: 'keep', selected: (s.quoteMode || 'keep') === 'keep' }, 'Quotes: Keep 「」/『』'),
-    h('option', { value: 'ascii', selected: s.quoteMode === 'ascii' }, 'Quotes: ASCII "..."'),
-    h('option', { value: 'curly', selected: s.quoteMode === 'curly' }, 'Quotes: Curly “...”')
+    h('option', { value: 'keep', selected: (s.quoteMode || 'keep') === 'keep' }, 'Kutip: pertahankan 「」/『』'),
+    h('option', { value: 'ascii', selected: s.quoteMode === 'ascii' }, 'Kutip: ASCII "..."'),
+    h('option', { value: 'curly', selected: s.quoteMode === 'curly' }, 'Kutip: lengkung “...”')
   );
 
   const wrapInp = h('input', {
@@ -79,11 +79,11 @@ export async function renderRepack(v) {
     class: 'inp',
     onchange: async () => { p.settings.wrapSep = wrapSepSel.value; await ctx.store.put('projects', p); }
   },
-    h('option', { value: 'auto', selected: (s.wrapSep || 'auto') === 'auto' }, 'Wrap Sep: Auto'),
-    h('option', { value: 'rt2', selected: s.wrapSep === 'rt2' }, 'Wrap Sep: {"rt2"}'),
-    h('option', { value: '[r]', selected: s.wrapSep === '[r]' }, 'Wrap Sep: [r]'),
-    h('option', { value: 'lit-n', selected: s.wrapSep === 'lit-n' }, 'Wrap Sep: \\n'),
-    h('option', { value: 'crlf', selected: s.wrapSep === 'crlf' }, 'Wrap Sep: CRLF')
+    h('option', { value: 'auto', selected: (s.wrapSep || 'auto') === 'auto' }, 'Pemisah wrap: otomatis'),
+    h('option', { value: 'rt2', selected: s.wrapSep === 'rt2' }, 'Pemisah wrap: {"rt2"}'),
+    h('option', { value: '[r]', selected: s.wrapSep === '[r]' }, 'Pemisah wrap: [r]'),
+    h('option', { value: 'lit-n', selected: s.wrapSep === 'lit-n' }, 'Pemisah wrap: \\n'),
+    h('option', { value: 'crlf', selected: s.wrapSep === 'crlf' }, 'Pemisah wrap: CRLF')
   );
 
   const onlyTransChk = h('input', {
@@ -121,7 +121,7 @@ export async function renderRepack(v) {
       }
       download(`${p.name || 'vien'}-repacked.zip`, zip(out), 'application/zip');
       const ms = (performance.now() - t0).toFixed(0);
-      logOut(`Repack ${out.length} file selesai (${ms}ms)` + (failVerify ? ` · ${failVerify} warning` : ' · Verified OK.'));
+      logOut(`Repack ${out.length} file selesai (${ms}ms)` + (failVerify ? ` · ${failVerify} peringatan` : ' · Verifikasi OK.'));
       await renderNav();
     })
   }, 'Repack (.zip)');
@@ -152,14 +152,14 @@ export async function renderRepack(v) {
         }
       });
       download(res.defaultName, res.bytes);
-      logOut(`Packed ${entries.length} file ke ${res.defaultName} (${(res.bytes.length / 1024).toFixed(1)} KB).`);
+      logOut(`${entries.length} file di-pack ke ${res.defaultName} (${(res.bytes.length / 1024).toFixed(1)} KB).`);
       await renderNav();
     })
   }, 'Repack & Pack');
 
   v.append(
     h('div', { class: 'panel' },
-      h('div', { class: 'panel-head' }, h('span', {}, 'Repack Output'), files.length ? h('span', { class: 'badge ok' }, `${files.length} file`) : null),
+      h('div', { class: 'panel-head' }, h('span', {}, 'Keluaran repack'), files.length ? h('span', { class: 'badge ok' }, `${files.length} file`) : null),
       h('div', { class: 'panel-body' },
         h('div', { class: 'input-row' },
           srcPathInp,
@@ -169,7 +169,7 @@ export async function renderRepack(v) {
         ),
         h('div', { class: 'check-row' },
           qmSel,
-          h('label', { class: 'chk' }, 'Wrap Width:', wrapInp),
+          h('label', { class: 'chk' }, 'Lebar wrap:', wrapInp),
           wrapSepSel,
           h('label', { class: 'chk' }, onlyTransChk, 'Hanya file terjemahan')
         ),
@@ -194,7 +194,7 @@ export async function renderRepack(v) {
             try {
               const r = await P.repackFile(ctx.store, f.id, repackOpts());
               download(r.name, r.bytes);
-              logOut(`Repacked ${r.name} (${r.translated} baris).`);
+              logOut(`Repack ${r.name} selesai (${r.translated} baris).`);
               await render();
             } catch (err) { toastError('Repack gagal', err); }
           } }, 'Repack')
@@ -204,7 +204,7 @@ export async function renderRepack(v) {
     v.append(
       h('div', { class: 'tbl-wrap' },
         h('table', {},
-          h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Format'), h('th', {}, 'Translated'), h('th', { style: 'text-align:right' }, 'Action'))),
+          h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Format'), h('th', {}, 'Diterjemahkan'), h('th', { style: 'text-align:right' }, 'Aksi'))),
           tbody
         )
       )

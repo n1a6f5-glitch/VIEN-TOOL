@@ -78,8 +78,8 @@ export async function ensureWorkspace(preferredId = null) {
   let p = pid ? list.find(x => x.id === pid) : null;
   if (!p) p = list[0] || null;
   if (!p) {
-    p = await P.createProject(ctx.store, 'Default Workspace', defaultProjectSettings());
-    logOut(`Workspace "${p.name}" ready.`);
+    p = await P.createProject(ctx.store, 'Proyek Utama', defaultProjectSettings());
+    logOut(`Proyek "${p.name}" siap.`);
   }
   ctx.proj = await P.ensureMigrated(ctx.store, p.id);
   lsSet('vien.pid', ctx.proj.id);
@@ -174,7 +174,7 @@ export function buildScopeSelect(files, onChange) {
       if (onChange) onChange();
     }
   },
-    h('option', { value: '', selected: !S.fid && !S.folder }, `All Files (${files.length})`),
+    h('option', { value: '', selected: !S.fid && !S.folder }, `Semua file (${files.length})`),
     ...[...dirs].sort().map(d => h('option', { value: 'd:' + d, selected: S.folder === d }, `Folder: ${d}/`)),
     ...files.map(f => h('option', { value: 'f:' + f.id, selected: S.fid === f.id }, f.path || f.name))
   );
