@@ -3,3 +3,4 @@ node_modules/
 tests/ref/psb.cpp
 tests/ref/psb.hpp
 tests/ref/dump
+docs/design/shots/
