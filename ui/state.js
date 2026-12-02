@@ -3,6 +3,7 @@
 import * as P from '../core/project.js';
 import { h, lsGet, lsSet, logOut } from './dom.js';
 import { appStore } from './store.js';
+import { langOf, txtHintOf, newProjectSettings, migrateLegacyPrefs } from './prefs.js';
 
 export const ctx = {
   store: null,
@@ -15,13 +16,13 @@ export const ctx = {
   qcRev: 1
 };
 
-const savedLang = lsGet('vien.lang');
+const ls = { get: lsGet, set: lsSet };
 const savedTool = lsGet('vien.tool');
 export const S = {
   tool: ['extract', 'translate', 'repack', 'archive'].includes(savedTool) ? savedTool : 'extract',
   subtab: lsGet('vien.subtab') || 'batch',
-  engine: lsGet('vien.engine') || 'auto',
-  lang: savedLang === 'en' ? 'en' : 'id',
+  // Mirror of the active project's promptLang (see syncProjectPrefs); the old screens read it from here.
+  lang: lsGet('vien.lang') === 'en' ? 'en' : 'id',
   astLang: lsGet('vien.astLang') || 'ja',
   scnLang: parseInt(lsGet('vien.scnLang') || '0', 10) || 0,
   tagless: lsGet('vien.tagless') === '1',
@@ -51,9 +52,24 @@ export function registerRoutes(map) { routes = map; }
 export function markQcDirty() { ctx.qcRev++; ctx.qcCache = null; }
 
 export function getEnginePrefs() {
-  if (S.engine === 'kirikiri') return { txtHint: 'kirikiri' };
-  if (S.engine === 'artemis') return { txtHint: 'artemis' };
-  return { txtHint: 'auto' };
+  return { txtHint: txtHintOf(ctx.proj && ctx.proj.settings) };
+}
+
+export const defaultProjectSettings = () => newProjectSettings(ls);
+
+// The project record may have been swapped by core's cache; S.lang follows the active project.
+function syncProjectPrefs() {
+  if (ctx.proj) S.lang = langOf(ctx.proj.settings);
+}
+
+// Writes a settings patch to the active project (used by Pengaturan); returns the saved project.
+export async function saveProjectSettings(patch) {
+  if (!ctx.proj) return null;
+  ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
+  ctx.proj.settings = { ...(ctx.proj.settings || {}), ...patch };
+  await ctx.store.put('projects', ctx.proj);
+  syncProjectPrefs();
+  return ctx.proj;
 }
 
 export async function ensureWorkspace(preferredId = null) {
@@ -62,18 +78,22 @@ export async function ensureWorkspace(preferredId = null) {
   let p = pid ? list.find(x => x.id === pid) : null;
   if (!p) p = list[0] || null;
   if (!p) {
-    p = await P.createProject(ctx.store, 'Default Workspace', {
-      quoteMode: 'keep',
-      wrapWidth: 0,
-      wrapSep: 'auto',
-      promptLang: S.lang,
-      qcPromptLang: S.lang,
-      batchSize: 300
-    });
+    p = await P.createProject(ctx.store, 'Default Workspace', defaultProjectSettings());
     logOut(`Workspace "${p.name}" ready.`);
   }
   ctx.proj = await P.ensureMigrated(ctx.store, p.id);
   lsSet('vien.pid', ctx.proj.id);
+  const mig = migrateLegacyPrefs(ctx.proj.settings, ls);
+  if (mig) {
+    for (const other of list) {
+      if (other.id === ctx.proj.id) continue;
+      const rec = await P.ensureMigrated(ctx.store, other.id);
+      rec.settings = { ...(rec.settings || {}), ...mig.every };
+      await ctx.store.put('projects', rec);
+    }
+    await saveProjectSettings({ ...mig.every, ...mig.active });
+  }
+  syncProjectPrefs();
   return ctx.proj;
 }
 
@@ -180,6 +200,7 @@ export function unmountLegacyHost(el) {
 export async function render() {
   if (!ctx.store) return;
   if (!ctx.proj) await ensureWorkspace();
+  syncProjectPrefs();
   await renderNav();
   // Old screens switch screens by changing S.tool / S.subtab and calling render(); that is a navigation now.
   const asked = S.tool !== applied.tool || (S.tool === 'translate' && S.subtab !== applied.subtab);

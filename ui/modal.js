@@ -1,11 +1,11 @@
 // ui/modal.js – In-app modals: Confirm, Formats registry, Log inspector, Workspaces, Find & Replace.
 import * as P from '../core/project.js';
-import * as W from '../core/services/workspace.js';
 import { ARCHIVE_HANDLERS } from '../core/archives/index.js';
 import { formatLog } from '../core/log.js';
 import { formatSnapshotTime } from '../core/snapshot.js';
-import { h, toast, toastError, copyText, download, withBusy, logOut } from './dom.js';
+import { h, toast, toastError, copyText, withBusy, logOut } from './dom.js';
 import { ctx, render, markQcDirty } from './state.js';
+import { createWorkspace, backupWorkspace, restoreWorkspace, deleteWorkspace } from './workspace-actions.js';
 
 export function confirmModal({ title = 'Confirm', message = '', confirmLabel = 'Confirm', danger = false } = {}) {
   return new Promise(resolve => {
@@ -176,13 +176,7 @@ export async function openWorkspaceModal() {
     onchange: async () => {
       const f = restoreInp.files[0]; restoreInp.value = '';
       if (!f) return;
-      await withBusy('Memulihkan backup…', async progress => {
-        const res = await W.restoreProject(ctx.store, f, { onProgress: progress });
-        ctx.proj = await P.ensureMigrated(ctx.store, res.project.id);
-        toast(`Restored "${res.project.name}" (${res.entries} lines)`);
-        close();
-        await render();
-      });
+      await restoreWorkspace(f, close);
     }
   });
 
@@ -202,22 +196,11 @@ export async function openWorkspaceModal() {
           localStorage.setItem('vien.pid', ctx.proj.id);
           markQcDirty(); close(); await render();
         } }, 'Open') : null,
-        h('button', { class: 'btn sm', onclick: () => withBusy('Membuat backup…', async progress => {
-          const bk = await W.backupProject(ctx.store, p.id, { onProgress: progress });
-          download(bk.filename, bk.blob, bk.mime);
-          toast(`Backed up ${bk.filename}`);
-        }), 'data-testid': 'ws-backup' }, 'Backup'),
+        h('button', { class: 'btn sm', onclick: () => backupWorkspace(p.id), 'data-testid': 'ws-backup' }, 'Backup'),
         list.length > 1 ? h('button', { class: 'btn sm danger', onclick: async () => {
           const ok = await confirmModal({ title: 'Delete Workspace', message: `Delete "${p.name}" and all its files?`, confirmLabel: 'Delete', danger: true });
           if (!ok) return;
-          await withBusy('Menghapus workspace…', async () => {
-            await P.deleteProject(ctx.store, p.id);
-            if (ctx.snapshots) {
-              try { await ctx.snapshots.deleteProjectSnapshots(p.id); } catch (e) { logOut(`Snapshot workspace tidak terhapus: ${e.message || e}`); }
-            }
-            if (ctx.proj && ctx.proj.id === p.id) ctx.proj = null;
-            close(); await render();
-          });
+          await deleteWorkspace(p.id, close);
         } }, 'Delete') : null
       )
     );
@@ -232,10 +215,8 @@ export async function openWorkspaceModal() {
       h('div', { class: 'input-row', style: 'margin-bottom:12px' },
         newInp,
         h('button', { class: 'btn primary sm', onclick: async () => {
-          const p = await P.createProject(ctx.store, newInp.value.trim() || 'Workspace', { quoteMode: 'keep', batchSize: 300 });
-          ctx.proj = p;
-          localStorage.setItem('vien.pid', p.id);
-          markQcDirty(); close(); await render();
+          await createWorkspace(newInp.value);
+          close(); await render();
         }, 'data-testid': 'ws-new' }, 'New Workspace'),
         h('button', { class: 'btn sm', onclick: () => restoreInp.click(), 'data-testid': 'ws-restore' }, 'Restore Backup'),
         restoreInp

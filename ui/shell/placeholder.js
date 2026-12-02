@@ -3,39 +3,34 @@
 // language) with exactly their old behaviour, plus the Formats and Workspace modals, so nothing is lost.
 import { html, useState } from '../components/preact.js';
 import { Button, Select } from '../components/index.js';
-import { lsSet, logOut } from '../dom.js';
-import { ctx, S, render } from '../state.js';
+import { logOut } from '../dom.js';
+import { ctx, render, saveProjectSettings } from '../state.js';
+import { langOf, txtHintOf } from '../prefs.js';
 import { openFormatsModal, openWorkspaceModal } from '../modal.js';
 import { t } from '../strings.js';
 
 const ENGINE_OPTIONS = () => [
   { value: 'auto', label: t('settings.txtHint.auto') },
-  { value: 'artemis', label: 'Artemis' },
   { value: 'kirikiri', label: 'Kirikiri' },
-  { value: 'vntp', label: 'VNTP' }
+  { value: 'artemis', label: 'Artemis' }
 ];
 
 export function SettingsPlaceholder() {
-  const [engine, setEngine] = useState(S.engine);
-  const [lang, setLang] = useState(S.lang);
+  const [engine, setEngine] = useState(() => txtHintOf(ctx.proj && ctx.proj.settings));
+  const [lang, setLang] = useState(() => langOf(ctx.proj && ctx.proj.settings));
 
-  const onEngine = e => {
-    S.engine = e.currentTarget.value;
-    lsSet('vien.engine', S.engine);
-    logOut(`Engine: ${S.engine}`);
-    setEngine(S.engine);
+  const onEngine = async e => {
+    const txtHint = e.currentTarget.value;
+    setEngine(txtHint);
+    await saveProjectSettings({ txtHint });
+    logOut(`Engine: ${txtHint}`);
   };
 
   const onLang = async e => {
-    S.lang = e.currentTarget.value === 'en' ? 'en' : 'id';
-    lsSet('vien.lang', S.lang);
-    setLang(S.lang);
-    if (ctx.proj) {
-      ctx.proj.settings.promptLang = S.lang;
-      ctx.proj.settings.qcPromptLang = S.lang;
-      await ctx.store.put('projects', ctx.proj);
-    }
-    logOut(`Target language: ${S.lang.toUpperCase()}`);
+    const v = e.currentTarget.value === 'en' ? 'en' : 'id';
+    setLang(v);
+    await saveProjectSettings({ promptLang: v, qcPromptLang: v });
+    logOut(`Target language: ${v.toUpperCase()}`);
     await render();
   };
 

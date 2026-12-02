@@ -99,11 +99,67 @@ await t('"Lanjutkan menerjemah" opens the Editor on the first unfinished file wi
   await go('beranda');
 });
 
+const projectSettings = () => pg.evaluate(async () => {
+  const P = await import('/core/project.js');
+  const { ctx } = await import('/ui/state.js');
+  const list = await P.listProjects(ctx.store);
+  return Object.fromEntries(list.map(p => [p.name, { ...p.settings, active: p.id === ctx.proj.id }]));
+});
+
+await t('changing the target language in Pengaturan writes the active project only', async () => {
+  await pg.evaluate(async () => {
+    const P = await import('/core/project.js');
+    const { ctx } = await import('/ui/state.js');
+    await P.createProject(ctx.store, 'Proyek Lain', { promptLang: 'id', qcPromptLang: 'id' });
+  });
+  await go('pengaturan');
+  const before = await projectSettings();
+  const active = Object.keys(before).find(k => before[k].active);
+  const next = before[active].promptLang === 'en' ? 'id' : 'en';
+  await pg.selectOption(`select${tid('settings-lang')}`, next);
+  await pg.waitForFunction(async n => {
+    const { ctx } = await import('/ui/state.js');
+    const P = await import('/core/project.js');
+    const rec = await ctx.store.get('projects', ctx.proj.id);
+    return rec.settings.promptLang === n && rec.settings.qcPromptLang === n && (await P.listProjects(ctx.store)).length === 2;
+  }, next);
+  const after = await projectSettings();
+  assert(after['Proyek Lain'].promptLang === 'id' && after['Proyek Lain'].qcPromptLang === 'id', 'other project changed: ' + JSON.stringify(after));
+  assert(await pg.evaluate(async () => (await import('/ui/state.js')).S.lang) === next, 'S.lang does not follow the project');
+});
+
 await t('no console/page errors', async () => {
   assert(!errors.length, errors.join(' | '));
 });
 
 await bctx.close();
+
+await t('old vien.engine moves into the active project once', async () => {
+  const c = await b.newContext();
+  const p2 = await c.newPage();
+  await p2.goto(base + '#/impor');
+  await p2.waitForSelector(tid('project-picker'));
+  await p2.evaluate(() => {
+    localStorage.removeItem('vien.prefsMigrated');
+    localStorage.setItem('vien.engine', 'kirikiri');
+  });
+  await p2.reload();
+  await p2.waitForSelector(tid('project-picker'));
+  const read = () => p2.evaluate(async () => {
+    const { ctx, getEnginePrefs } = await import('/ui/state.js');
+    const rec = await ctx.store.get('projects', ctx.proj.id);
+    return { stored: rec.settings.txtHint, used: getEnginePrefs().txtHint, flag: localStorage.getItem('vien.prefsMigrated'), old: localStorage.getItem('vien.engine') };
+  });
+  const first = await read();
+  assert(first.stored === 'kirikiri' && first.used === 'kirikiri' && first.flag === '1' && first.old === 'kirikiri', JSON.stringify(first));
+  await p2.evaluate(async () => (await import('/ui/state.js')).saveProjectSettings({ txtHint: 'auto' }));
+  await p2.reload();
+  await p2.waitForSelector(tid('project-picker'));
+  const second = await read();
+  assert(second.stored === 'auto' && second.used === 'auto', 'migrated again: ' + JSON.stringify(second));
+  await c.close();
+});
+
 await b.close();
 srv.close();
 console.log(`\nhome-settings tests: ${pass} passed, ${fail} failed`);

@@ -56,6 +56,7 @@ const SHELL = [
   './ui/editor.js',
   './ui/extract.js',
   './ui/modal.js',
+  './ui/prefs.js',
   './ui/repack.js',
   './ui/router.js',
   './ui/shell.css',
@@ -72,6 +73,7 @@ const SHELL = [
   './ui/strings.js',
   './ui/styles.css',
   './ui/tokens.css',
+  './ui/workspace-actions.js',
   './vendor/preact/standalone.module.js'
 ];
 // <GENERATED:END>

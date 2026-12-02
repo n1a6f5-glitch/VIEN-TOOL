@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createStore } from '../ui/store.js';
 import { ROUTES, parseHash, routeFromLegacy, routeForLegacyState, initialRoute, legacyFor } from '../ui/router.js';
 import { groupByFolder, firstUnfinished } from '../ui/shell/home-data.js';
+import { migrateLegacyPrefs, txtHintOf, langOf, newProjectSettings } from '../ui/prefs.js';
 
 let pass = 0, fail = 0;
 const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('FAIL  ' + n + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 6).join('\n     ')); } };
@@ -120,6 +121,31 @@ await t('home: files group by folder with summed stats; resume picks the first f
   assert.deepEqual(groups[1].stats, { total: 7, todo: 4, draft: 0, done: 3, flag: 0 });
   assert.equal(firstUnfinished(files).id, 'c');
   assert.equal(firstUnfinished([files[0]]), null);
+});
+
+await t('prefs: vien.engine/vien.lang move into projects once and the old keys stay', async () => {
+  const ls = memLs({ 'vien.engine': 'kirikiri', 'vien.lang': 'en' });
+  const mig = migrateLegacyPrefs({ promptLang: 'id' }, ls);
+  assert.deepEqual(mig, { active: { txtHint: 'kirikiri' }, every: { promptLang: 'en', qcPromptLang: 'en' } });
+  assert.equal(ls.get('vien.engine'), 'kirikiri');
+  assert.equal(ls.get('vien.lang'), 'en');
+  assert.equal(migrateLegacyPrefs({}, ls), null, 'second run does nothing');
+});
+
+await t('prefs: without old keys the language stays id (the old default) and .txt is auto', async () => {
+  const mig = migrateLegacyPrefs({ promptLang: 'en' }, memLs({ 'vien.engine': 'vntp' }));
+  assert.deepEqual(mig, { active: { txtHint: 'auto' }, every: { promptLang: 'id', qcPromptLang: 'id' } });
+  assert.deepEqual(migrateLegacyPrefs({ txtHint: 'artemis' }, memLs()).active, {}, 'a set hint is kept');
+});
+
+await t('prefs: readers fall back safely; new projects take vien.lang', async () => {
+  assert.equal(txtHintOf(undefined), 'auto');
+  assert.equal(txtHintOf({ txtHint: 'vntp' }), 'auto');
+  assert.equal(txtHintOf({ txtHint: 'artemis' }), 'artemis');
+  assert.equal(langOf({ promptLang: 'en' }), 'en');
+  assert.equal(langOf({ promptLang: 'custom' }), 'id');
+  assert.equal(newProjectSettings(memLs({ 'vien.lang': 'en' })).promptLang, 'en');
+  assert.equal(newProjectSettings(memLs()).qcPromptLang, 'id');
 });
 
 console.log(`\nui-store tests: ${pass} passed, ${fail} failed`);
