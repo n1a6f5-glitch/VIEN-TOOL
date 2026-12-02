@@ -8,7 +8,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scanFiles = [
   path.join(root, 'app.js'),
-  ...fs.readdirSync(path.join(root, 'ui')).filter(f => f.endsWith('.js')).map(f => path.join(root, 'ui', f))
+  ...fs.readdirSync(path.join(root, 'ui'), { recursive: true }).filter(f => f.endsWith('.js')).map(f => path.join(root, 'ui', f))
 ];
 
 const stripComments = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');

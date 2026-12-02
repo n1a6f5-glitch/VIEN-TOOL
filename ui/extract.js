@@ -3,7 +3,7 @@ import * as P from '../core/project.js';
 import { detectArchive, getArchiveAcceptExts } from '../core/archives/index.js';
 import { createArchiveSource } from '../core/io/source.js';
 import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut, lsGet, lsSet } from './dom.js';
-import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav, resolveScopeFids } from './state.js';
+import { ctx, S, getEnginePrefs, markQcDirty, render, refreshStats, resolveScopeFids } from './state.js';
 import { confirmModal, openLogModal } from './modal.js';
 
 const SNAP_TEXT = 'Membuat snapshot pengaman…';
@@ -91,7 +91,7 @@ export async function renderExtract(v) {
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
       const ms = (performance.now() - t0).toFixed(0);
-      logOut(`Extract selesai (${ms}ms): +${sum.importedFiles} baru, ${sum.updatedFiles} diperbarui, ${sum.totalEntries} baris.`);
+      logOut(`Ekstrak selesai (${ms}ms): +${sum.importedFiles} baru, ${sum.updatedFiles} diperbarui, ${sum.totalEntries} baris.`);
       if (sum.updatedFiles) {
         const line = P.formatReimportSummary(sum.reimport);
         logOut(`Impor ulang: ${line}.`);
@@ -99,8 +99,8 @@ export async function renderExtract(v) {
       } else toast(`${sum.totalEntries} baris dimuat`);
       await render();
     } catch (err) {
-      toastError('Extract gagal', err);
-      await renderNav();
+      toastError('Ekstrak gagal', err);
+      await refreshStats();
     }
   }
 
@@ -124,16 +124,16 @@ export async function renderExtract(v) {
   });
 
   const astLangSel = h('select', {
-    class: 'inp',
+    class: 'inp', 'aria-label': 'Bahasa AST saat impor',
     onchange: () => { S.astLang = astLangSel.value; lsSet('vien.astLang', S.astLang); }
   },
-    h('option', { value: 'ja', selected: S.astLang === 'ja' }, 'AST: Overwrite ja'),
-    h('option', { value: 'en', selected: S.astLang === 'en' }, 'AST: Multi-Lang en'),
-    h('option', { value: 'id', selected: S.astLang === 'id' }, 'AST: Multi-Lang id')
+    h('option', { value: 'ja', selected: S.astLang === 'ja' }, 'AST: timpa ja'),
+    h('option', { value: 'en', selected: S.astLang === 'en' }, 'AST: multi-bahasa en'),
+    h('option', { value: 'id', selected: S.astLang === 'id' }, 'AST: multi-bahasa id')
   );
 
   const scnLangSel = h('select', {
-    class: 'inp',
+    class: 'inp', 'aria-label': 'Slot bahasa SCN saat impor',
     onchange: () => { S.scnLang = parseInt(scnLangSel.value, 10) || 0; lsSet('vien.scnLang', String(S.scnLang)); }
   },
     h('option', { value: '0', selected: S.scnLang === 0 }, 'SCN: Slot 0'),
@@ -144,20 +144,20 @@ export async function renderExtract(v) {
 
   const exportTxtBtn = h('button', {
     class: 'btn primary', disabled: !files.length,
-    onclick: () => withBusy(exportTxtBtn, 'Exporting...', async () => {
+    onclick: () => withBusy(exportTxtBtn, 'Mengekspor…', async () => {
       const fids = resolveScopeFids(files);
       const b = await P.exportBatch(ctx.store, ctx.proj.id, {
         fids, onlyStatus: '', from: 1, count: 999999, tagless: S.tagless, promptLang: S.lang
       });
       download(`${ctx.proj.name || 'vien'}-extracted.txt`, b.text, 'text/plain;charset=utf-8');
-      logOut(`Exported ${b.count} baris ke .txt.`);
+      logOut(`${b.count} baris diekspor ke .txt.`);
     })
-  }, 'Export (.txt)');
+  }, 'Ekspor (.txt)');
 
   const reparseBtn = h('button', {
     class: 'btn', disabled: !files.length,
     onclick: () => withBusy('Mem-parse ulang semua file…', async progress => {
-      const pb = createProgressBox('Re-parsing');
+      const pb = createProgressBox('Mem-parse ulang');
       progHolder.replaceChildren(pb.box);
       const r = await P.reparseStoredFiles(ctx.store, ctx.proj.id, {
         ...snapshotOpts(progress, 'Mem-parse ulang semua file…'),
@@ -170,20 +170,20 @@ export async function renderExtract(v) {
       reportSnapshot(r.snapshot);
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      logOut(`Re-parse ${r.updatedFiles} file (+${r.addedLines} baru, ${r.keptLines} TL aman).`);
+      logOut(`Parse ulang ${r.updatedFiles} file (+${r.addedLines} baru, ${r.keptLines} TL aman).`);
       const line = P.formatReimportSummary(r.reimport);
-      logOut(`Re-parse: ${line}.`);
+      logOut(`Parse ulang: ${line}.`);
       toast(line);
       await render();
     })
-  }, 'Re-parse');
+  }, 'Parse ulang');
 
   const clearBtn = h('button', {
     class: 'btn danger', disabled: !files.length,
     onclick: async () => {
       const ok = await confirmModal({
         title: 'Hapus Semua File',
-        message: `Hapus ${files.length} file dan terjemahannya dari workspace?`,
+        message: `Hapus ${files.length} file dan terjemahannya dari proyek?`,
         confirmLabel: 'Hapus',
         danger: true
       });
@@ -197,7 +197,7 @@ export async function renderExtract(v) {
         await render();
       });
     }
-  }, 'Clear');
+  }, 'Kosongkan');
 
   v.append(
     h('div', {
@@ -211,7 +211,7 @@ export async function renderExtract(v) {
         await importItemsBusy(items, isFolder);
       }
     },
-      h('div', { class: 'panel-head' }, h('span', {}, 'Input Sumber'), files.length ? h('span', { class: 'badge ok' }, `${files.length} file`) : null),
+      h('div', { class: 'panel-head' }, h('span', {}, 'Sumber'), files.length ? h('span', { class: 'badge ok' }, `${files.length} file`) : null),
       h('div', { class: 'panel-body' },
         h('div', { class: 'input-row' },
           pathInp,
@@ -250,7 +250,7 @@ export async function renderExtract(v) {
     v.append(
       h('div', { class: 'tbl-wrap' },
         h('table', {},
-          h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Format'), h('th', {}, 'Progress'), h('th', { style: 'text-align:right' }, 'Action'))),
+          h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Format'), h('th', {}, 'Progres'), h('th', { style: 'text-align:right' }, 'Aksi'))),
           tbody
         )
       )

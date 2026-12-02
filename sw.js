@@ -1,6 +1,6 @@
 // VIEN service worker – network-first for app shell (fresh updates automatically, offline cache fallback).
 // <GENERATED:BEGIN>
-const VERSION = 'vien-v3.3.1';
+const VERSION = 'vien-v3.4.0';
 const SHELL = [
   './',
   './app.js',
@@ -37,14 +37,47 @@ const SHELL = [
   './index.html',
   './manifest.json',
   './ui/archive.js',
+  './ui/base.css',
   './ui/batch.js',
+  './ui/components.css',
+  './ui/components/button.js',
+  './ui/components/chip.js',
+  './ui/components/dialog.js',
+  './ui/components/field.js',
+  './ui/components/icon.js',
+  './ui/components/index.js',
+  './ui/components/preact.js',
+  './ui/components/progress.js',
+  './ui/components/tabs.js',
+  './ui/components/toast.js',
+  './ui/components/tree.js',
+  './ui/components/virtual-list.js',
   './ui/dom.js',
   './ui/editor.js',
   './ui/extract.js',
   './ui/modal.js',
+  './ui/prefs.js',
   './ui/repack.js',
+  './ui/router.js',
+  './ui/shell.css',
+  './ui/shell/app.js',
+  './ui/shell/commands.js',
+  './ui/shell/display.js',
+  './ui/shell/header.js',
+  './ui/shell/home-data.js',
+  './ui/shell/home.js',
+  './ui/shell/legacy-host.js',
+  './ui/shell/log-sheet.js',
+  './ui/shell/palette.js',
+  './ui/shell/settings.js',
+  './ui/shell/sw-update.js',
   './ui/state.js',
-  './ui/styles.css'
+  './ui/store.js',
+  './ui/strings.js',
+  './ui/styles.css',
+  './ui/tokens.css',
+  './ui/workspace-actions.js',
+  './vendor/preact/standalone.module.js'
 ];
 // <GENERATED:END>
 self.addEventListener('install', e => {

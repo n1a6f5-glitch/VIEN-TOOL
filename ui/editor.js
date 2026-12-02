@@ -1,7 +1,7 @@
 // ui/editor.js – Clean line editor with Choices / Status filters, Find & Replace, VN Box Preview, and QC Scanner.
 import * as P from '../core/project.js';
 import { h, toast, copyText, withBusy, logOut, lsSet } from './dom.js';
-import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, renderNav } from './state.js';
+import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, refreshStats } from './state.js';
 import { openFindReplaceModal } from './modal.js';
 
 const PAGE = 40;
@@ -13,7 +13,7 @@ function renderSrcTokens(src) {
   let m;
   while ((m = re.exec(src))) {
     if (m.index > last) out.push(src.slice(last, m.index));
-    out.push(h('span', { class: 'tag', title: 'Tag marker' }, m[0]));
+    out.push(h('span', { class: 'tag', title: 'Penanda tag' }, m[0]));
     last = m.index + m[0].length;
   }
   if (last < src.length) out.push(src.slice(last));
@@ -29,7 +29,7 @@ export async function renderEditor(v) {
   const fids = resolveScopeFids(files);
   const qInp = h('input', {
     class: 'inp grow',
-    placeholder: 'Search JP, translation, speaker, or #ID...',
+    placeholder: 'Cari JP, terjemahan, speaker, atau #ID…',
     value: S.q,
     onkeydown: e => { if (e.key === 'Enter') { S.q = qInp.value; S.page = 1; loadPage(); } }
   });
@@ -50,26 +50,26 @@ export async function renderEditor(v) {
 
   const qcBtn = h('button', {
     class: 'btn sm',
-    onclick: () => withBusy(qcBtn, 'Scanning...', async () => {
+    onclick: () => withBusy(qcBtn, 'Memindai…', async () => {
       const issues = await P.qcRun(ctx.store, p.id, { fids });
       ctx.qcCache = { rev: ctx.qcRev, issues };
       const byType = {};
       for (const it of issues) byType[it.type] = (byType[it.type] || 0) + 1;
-      const summary = Object.entries(byType).map(([k, n]) => `${k}:${n}`).join(', ') || '0 issues';
-      logOut(`QC scan complete: ${issues.length} issues (${summary}).`);
-      toast(`QC: ${issues.length} issues found`);
+      const summary = Object.entries(byType).map(([k, n]) => `${k}:${n}`).join(', ') || '0 isu';
+      logOut(`Pemindaian QC selesai: ${issues.length} isu (${summary}).`);
+      toast(`QC: ${issues.length} isu ditemukan`);
       paintQcBar();
     })
-  }, 'Run QC Scan');
+  }, 'Jalankan QC');
 
   const fixTagsBtn = h('button', {
     'data-testid': 'fix-tags',
     class: 'btn sm',
-    onclick: () => withBusy(fixTagsBtn, 'Fixing...', async () => {
+    onclick: () => withBusy(fixTagsBtn, 'Memperbaiki…', async () => {
       const n = await P.fixAllTags(ctx.store, p.id, { fids: fids || undefined });
       markQcDirty();
-      logOut(`Auto-fixed <T#> tags on ${n} entries.`);
-      toast(`Fixed tags on ${n} lines`);
+      logOut(`Tag <T#> diperbaiki otomatis di ${n} baris.`);
+      toast(`Tag diperbaiki di ${n} baris`);
       await loadPage();
     })
   }, 'Fix All Tags');
@@ -82,18 +82,18 @@ export async function renderEditor(v) {
     }
     const iss = ctx.qcCache.issues;
     qcBar.textContent = iss.length
-      ? `QC: ${iss.length} issues — ` + iss.slice(0, 5).map(x => `#${x.gid} (${x.type})`).join(', ') + (iss.length > 5 ? ' ...' : '')
-      : 'QC: All clean (0 issues).';
+      ? `QC: ${iss.length} isu — ` + iss.slice(0, 5).map(x => `#${x.gid} (${x.type})`).join(', ') + (iss.length > 5 ? ' ...' : '')
+      : 'QC: bersih (0 isu).';
   }
   paintQcBar();
 
   const statusChips = h('div', { class: 'chip-bar' },
     ...[
-      ['', 'All'],
-      ['todo', 'Untranslated'],
+      ['', 'Semua'],
+      ['todo', 'Belum diterjemahkan'],
       ['draft', 'Draft'],
-      ['done', 'Done'],
-      ['flag', 'Flagged']
+      ['done', 'Selesai'],
+      ['flag', 'Flag']
     ].map(([k, lbl]) => h('button', {
       class: 'chip' + (S.status === k ? ' on' : ''),
       onclick: () => { S.status = k; S.page = 1; render(); }
@@ -101,11 +101,11 @@ export async function renderEditor(v) {
     h('button', {
       class: 'chip' + (S.onlyChoices ? ' on' : ''),
       onclick: () => { S.onlyChoices = !S.onlyChoices; S.page = 1; render(); }
-    }, 'Choices'),
+    }, 'Pilihan'),
     h('button', { class: 'btn sm', style: 'margin-left:auto', onclick: () => openFindReplaceModal(files), 'data-testid': 'find-replace-open' }, 'Find & Replace'),
     qcBtn,
     fixTagsBtn,
-    h('label', { class: 'chk' }, prevChk, 'VN Preview')
+    h('label', { class: 'chk' }, prevChk, 'Pratinjau VN')
   );
 
   const listBox = h('div');
@@ -126,7 +126,7 @@ export async function renderEditor(v) {
     if (S.page > totalPages) { S.page = totalPages; return loadPage(); }
 
     if (!res.items.length) {
-      listBox.replaceChildren(h('p', { class: 'dim' }, 'No matching lines found.'));
+      listBox.replaceChildren(h('p', { class: 'dim' }, 'Tidak ada baris yang cocok.'));
       pager.replaceChildren();
       return;
     }
@@ -134,7 +134,7 @@ export async function renderEditor(v) {
     listBox.replaceChildren(...res.items.map(e => {
       const ta = h('textarea', {
         'data-testid': 'entry-tgt',
-        placeholder: 'Enter translation...',
+        placeholder: 'Tulis terjemahan…',
         value: e.tgt || '',
         onfocus: () => {
           if (!S.showVnPreview) return;
@@ -150,7 +150,7 @@ export async function renderEditor(v) {
         onchange: async () => {
           await P.setTranslation(ctx.store, e.id, { tgt: ta.value });
           markQcDirty();
-          await renderNav();
+          await refreshStats();
         }
       });
 
@@ -161,10 +161,10 @@ export async function renderEditor(v) {
             h('span', { class: 'badge' }, spk),
             ' ',
             h('span', { class: 'mono dim' }, `#${String(e.gid).padStart(6, '0')}`),
-            e.kind === 'C' ? h('span', { class: 'badge ok', style: 'margin-left:6px' }, 'CHOICE') : null
+            e.kind === 'C' ? h('span', { class: 'badge ok', style: 'margin-left:6px' }, 'PILIHAN') : null
           ),
           h('div', { class: 'btn-row' },
-            h('button', { class: 'btn sm', onclick: () => copyText(e.src, 'JP copied') }, 'Copy JP'),
+            h('button', { class: 'btn sm', onclick: () => copyText(e.src, 'JP disalin') }, 'Salin JP'),
             h('button', {
               class: 'btn sm ' + (e.status === 'done' ? '' : 'primary'),
               'data-testid': 'entry-done',
@@ -173,9 +173,9 @@ export async function renderEditor(v) {
                 await P.setTranslation(ctx.store, e.id, { tgt: ta.value, status: nextSt });
                 markQcDirty();
                 await loadPage();
-                await renderNav();
+                await refreshStats();
               }
-            }, e.status === 'done' ? 'Reopen' : 'Done')
+            }, e.status === 'done' ? 'Buka lagi' : 'Selesai')
           )
         ),
         h('div', { class: 'card-src' }, ...renderSrcTokens(e.src)),
@@ -185,11 +185,11 @@ export async function renderEditor(v) {
     }));
 
     pager.replaceChildren(
-      h('span', { class: 'dim mono' }, `Showing ${(S.page - 1) * PAGE + 1}–${Math.min(S.page * PAGE, res.total)} of ${res.total}`),
+      h('span', { class: 'dim mono' }, `Baris ${(S.page - 1) * PAGE + 1}–${Math.min(S.page * PAGE, res.total)} dari ${res.total}`),
       h('div', { class: 'btn-row' },
-        h('button', { class: 'btn sm', disabled: S.page <= 1, onclick: () => { S.page--; loadPage(); } }, 'Prev'),
+        h('button', { class: 'btn sm', disabled: S.page <= 1, onclick: () => { S.page--; loadPage(); } }, 'Sebelumnya'),
         h('span', { class: 'mono dim' }, `${S.page}/${totalPages}`),
-        h('button', { class: 'btn sm', disabled: S.page >= totalPages, onclick: () => { S.page++; loadPage(); } }, 'Next')
+        h('button', { class: 'btn sm', disabled: S.page >= totalPages, onclick: () => { S.page++; loadPage(); } }, 'Berikutnya')
       )
     );
   }
@@ -198,8 +198,8 @@ export async function renderEditor(v) {
     h('div', { class: 'input-row', style: 'margin-bottom:10px;max-width:980px' },
       scopeSel,
       qInp,
-      h('button', { class: 'btn', onclick: () => { S.q = qInp.value; S.page = 1; loadPage(); } }, 'Search'),
-      S.q ? h('button', { class: 'btn', onclick: () => { S.q = ''; qInp.value = ''; S.page = 1; render(); } }, 'Clear') : null
+      h('button', { class: 'btn', onclick: () => { S.q = qInp.value; S.page = 1; loadPage(); } }, 'Cari'),
+      S.q ? h('button', { class: 'btn', onclick: () => { S.q = ''; qInp.value = ''; S.page = 1; render(); } }, 'Bersihkan') : null
     ),
     statusChips,
     qcBar,

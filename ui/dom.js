@@ -1,4 +1,9 @@
-// ui/dom.js – DOM helpers, clipboard/download, busy guards, and collapsible logbar logger.
+// ui/dom.js – DOM helpers, clipboard/download, busy guards, and the log/status feed shown by the shell.
+import { html, render } from './components/preact.js';
+import { Busy, Spinner } from './components/progress.js';
+import { showToast } from './components/toast.js';
+import { appStore } from './store.js';
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 
 export function h(tag, attrs = {}, ...kids) {
@@ -22,18 +27,14 @@ export function h(tag, attrs = {}, ...kids) {
 export const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 export const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
 
-let toastTimer = null;
+// One toast mechanism: the old toast() feeds the component queue, which the shell shows in #toast.
+// The fixed 2600 ms timeout keeps the old behaviour for every message.
 export function toast(msg) {
-  const el = $('#toast');
-  if (!el) return;
-  el.textContent = msg;
-  el.classList.add('on');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('on'), 2600);
+  showToast(String(msg), { timeout: 2600 });
 }
 
 export function toastError(prefix, err) {
-  const msg = err && err.message ? err.message : String(err || 'Unknown error');
+  const msg = err && err.message ? err.message : String(err || 'Galat tidak diketahui');
   toast(`${prefix}: ${msg}`);
   logOut(`[ERR] ${prefix}: ${msg}`);
 }
@@ -49,84 +50,96 @@ export function download(name, data, mime = 'application/octet-stream') {
   setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 600);
 }
 
-export async function copyText(txt, okMsg = 'Copied') {
+export async function copyText(txt, okMsg = 'Disalin') {
   try {
     await navigator.clipboard.writeText(txt);
     toast(okMsg);
     return true;
   } catch (e) {
-    toast('Clipboard blocked — copy manually');
+    toast('Clipboard diblokir — salin manual');
     return false;
   }
 }
 
+// The log lives in a module buffer (same 48k cap as before) and reaches the store at most once per
+// frame, so a burst of lines during an import re-renders the Log sheet once.
+let logBuf = '';
+let logErr = false;
+let flushQueued = false;
+const nextFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : fn => setTimeout(fn, 16);
+
+function flushLog() {
+  flushQueued = false;
+  appStore.set(logErr ? { log: logBuf, logErr: true } : { log: logBuf });
+  logErr = false;
+}
+
 export function logOut(line) {
-  const body = $('#console-body');
-  const last = $('#log-last');
   const now = new Date();
   const ts = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
-  const text = `[${ts}] ${line}`;
-  if (last) last.textContent = text;
-  if (!body) return;
-  body.textContent += text + '\n';
-  if (body.textContent.length > 48000) body.textContent = body.textContent.slice(-40000);
-  body.scrollTop = body.scrollHeight;
+  logBuf += `[${ts}] ${line}\n`;
+  if (logBuf.length > 48000) logBuf = logBuf.slice(-40000);
+  if (String(line).startsWith('[ERR]')) logErr = true;
+  if (!flushQueued) { flushQueued = true; nextFrame(flushLog); }
 }
 
 export function clearConsole() {
-  const body = $('#console-body');
-  const last = $('#log-last');
-  if (body) body.textContent = '';
-  if (last) last.textContent = '';
+  logBuf = '';
+  appStore.set({ log: '', logErr: false });
 }
 
 export function setStatus(text, mode = 'ready') {
-  const dot = $('#status-dot');
-  const lbl = $('#status-text');
-  if (dot) dot.className = 'status-dot' + (mode === 'busy' ? ' busy' : mode === 'err' ? ' err' : '');
-  if (lbl) lbl.textContent = text;
+  appStore.set({ status: { text, mode } });
 }
 
-// Two call shapes:
-//   withBusy(label, fn, { onProgress })  — overlay mode. Stable API: F2 swaps the look for a design-system
-//     component but keeps this signature and data-testid="busy". fn receives progress({ done, total, label })
-//     which updates the overlay text (and forwards to onProgress); progress({ text }) shows `text` as-is, e.g.
-//     a temporary phase such as a safety snapshot, until the next call. Errors are shown via toastError and
-//     swallowed (returns undefined) so onclick handlers never leak unhandled rejections. While one overlay
-//     operation runs, further overlay calls are ignored to block double clicks.
-//   withBusy(btn, busyLabel, fn)  — legacy button mode, kept unchanged until F2 migrates its callers.
+// Two call shapes, both drawn by the design-system Busy/Spinner components (ui/components/progress.js):
+//   withBusy(label, fn, { onProgress })  — overlay mode. Stable API with data-testid="busy" / "busy-label".
+//     fn receives progress({ done, total, label }) which updates the overlay text (and forwards to
+//     onProgress); progress({ text }) shows `text` as-is, e.g. a temporary phase such as a safety snapshot,
+//     until the next call. Errors are shown via toastError and swallowed (returns undefined) so onclick
+//     handlers never leak unhandled rejections. While one overlay operation runs, further overlay calls are
+//     ignored to block double clicks.
+//   withBusy(btn, busyLabel, fn)  — button mode: disables the button and shows a spinner + busyLabel inside it.
+//     Unlike overlay mode, errors propagate to the caller; existing callers rely on that.
 let busyActive = false;
 export async function withBusy(btn, busyLabel, fn) {
   if (typeof btn === 'string') return withBusyOverlay(btn, busyLabel, fn || {});
   const prevText = btn ? btn.textContent : '';
   if (btn) {
     btn.disabled = true;
-    if (busyLabel) btn.textContent = busyLabel;
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = busyLabel || prevText;
+    const spin = document.createElement('span');
+    spin.className = 'v-btn-busy-spin';
+    render(html`<${Spinner} size="sm" />`, spin);
+    btn.prepend(spin);
   }
-  setStatus(busyLabel || 'Working...', 'busy');
+  setStatus(busyLabel || 'Memproses…', 'busy');
   try {
     return await fn();
   } finally {
     if (btn) {
       btn.disabled = false;
+      btn.removeAttribute('aria-busy');
       btn.textContent = prevText;
     }
-    setStatus('Ready', 'ready');
+    setStatus('Siap', 'ready');
   }
 }
 
 async function withBusyOverlay(label, fn, { onProgress } = {}) {
   if (busyActive) return undefined;
   busyActive = true;
-  const text = h('span', { 'data-testid': 'busy-label' }, label);
-  const overlay = h('div', { class: 'busy-overlay', 'data-testid': 'busy', role: 'status', 'aria-live': 'polite' },
-    h('div', { class: 'busy-card' }, h('span', { class: 'busy-spin', 'aria-hidden': 'true' }), text));
-  document.body.append(overlay);
+  const host = document.createElement('div');
+  document.body.append(host);
+  // Preact renders synchronously here, so the label is in the DOM as soon as paint() returns.
+  const paint = text => render(html`<${Busy} label=${text} />`, host);
+  paint(label);
   setStatus(label, 'busy');
   const progress = p => {
-    if (p && typeof p.text === 'string') { text.textContent = p.text; return; }
+    if (p && typeof p.text === 'string') { paint(p.text); return; }
     const { done, total, label: unit } = p || {};
-    text.textContent = total > 0 ? `${label} — ${unit ? unit + ' ' : ''}${done}/${total}` : label;
+    paint(total > 0 ? `${label} — ${unit ? unit + ' ' : ''}${done}/${total}` : label);
     if (onProgress) onProgress(p);
   };
   try {
@@ -135,13 +148,14 @@ async function withBusyOverlay(label, fn, { onProgress } = {}) {
     toastError(label.replace(/[….]+$/, ''), err);
     return undefined;
   } finally {
-    overlay.remove();
+    render(null, host);
+    host.remove();
     busyActive = false;
-    setStatus('Ready', 'ready');
+    setStatus('Siap', 'ready');
   }
 }
 
-export function createProgressBox(labelText = 'Processing...') {
+export function createProgressBox(labelText = 'Memproses…') {
   const lbl = h('div', { class: 'dim' }, labelText);
   const fill = h('div', { class: 'prog-fill' });
   const box = h('div', { class: 'prog-box' }, lbl, h('div', { class: 'prog-bar' }, fill));

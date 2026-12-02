@@ -4,7 +4,7 @@ import { ARCHIVE_PACK_TARGETS, detectArchive, packByTargetId, getArchiveAcceptEx
 import { createArchiveSource } from '../core/io/source.js';
 import { zip } from '../core/zip.js';
 import { h, toast, toastError, download, withBusy, createProgressBox, collectDroppedItems, logOut } from './dom.js';
-import { ctx, S, getEnginePrefs, markQcDirty, render, renderNav } from './state.js';
+import { ctx, S, getEnginePrefs, markQcDirty, render, refreshStats } from './state.js';
 
 const SCRIPT_RE = /\.(ks|txt|ast|scn|json)$/i;
 
@@ -62,7 +62,7 @@ export async function renderArchive(v) {
         }
         const res = await packByTargetId(packSel.value, entries, { onProgress: p => pb.update(p.index, p.total, p.path) });
         download(res.defaultName, res.bytes);
-        logOut(`Packed ${entries.length} file ke ${res.defaultName} (${fmtSize(res.bytes.length)}).`);
+        logOut(`${entries.length} file di-pack ke ${res.defaultName} (${fmtSize(res.bytes.length)}).`);
       } catch (err) { toastError('Pack gagal', err); }
     }
   });
@@ -88,16 +88,16 @@ export async function renderArchive(v) {
         if (items.length && items[0].file) await loadArchiveFile(items[0].file).catch(err => toastError('Gagal buka', err));
       }
     },
-      h('div', { class: 'panel-head' }, h('span', {}, 'Archive Inspector & Packer')),
+      h('div', { class: 'panel-head' }, h('span', {}, 'Pemeriksa & pembuat arsip')),
       h('div', { class: 'panel-body' },
         h('div', { class: 'input-row' },
           pathInp,
-          h('button', { class: 'btn primary', onclick: () => arcInp.click() }, 'Open Archive'),
+          h('button', { class: 'btn primary', onclick: () => arcInp.click() }, 'Buka arsip'),
           arcInp
         ),
         h('div', { class: 'btn-row' },
           packSel,
-          h('button', { class: 'btn', onclick: () => folderPackInp.click() }, 'Pack Folder...'),
+          h('button', { class: 'btn', onclick: () => folderPackInp.click() }, 'Pack folder…'),
           folderPackInp
         ),
         progHolder
@@ -109,15 +109,15 @@ export async function renderArchive(v) {
   if (!arc) return;
 
   const filterInp = h('input', {
-    class: 'inp grow', placeholder: 'Filter path...',
+    class: 'inp grow', placeholder: 'Saring jalur…',
     oninput: () => { filterText = filterInp.value.trim().toLowerCase(); paintTable(); }
   });
 
   const extractAllBtn = h('button', {
     class: 'btn primary',
-    onclick: () => withBusy(extractAllBtn, 'Extracting...', async () => {
+    onclick: () => withBusy(extractAllBtn, 'Mengekstrak…', async () => {
       const list = filterText ? arc.entries.filter(e => e.path.toLowerCase().includes(filterText)) : arc.entries;
-      const pb = createProgressBox('Extract ZIP');
+      const pb = createProgressBox('Ekstrak ZIP');
       progHolder.replaceChildren(pb.box);
       const out = [];
       for (let i = 0; i < list.length; i++) {
@@ -125,13 +125,13 @@ export async function renderArchive(v) {
         out.push({ name: list[i].path, data: await arc.handler.extract(arc.source, list[i]) });
       }
       download(`${arc.name}-extracted.zip`, zip(out), 'application/zip');
-      logOut(`Extracted ${out.length} file dari ${arc.name}.`);
+      logOut(`${out.length} file diekstrak dari ${arc.name}.`);
     })
-  }, 'Extract (.zip)');
+  }, 'Ekstrak (.zip)');
 
   const sendScriptsBtn = h('button', {
     class: 'btn',
-    onclick: () => withBusy(sendScriptsBtn, 'Loading...', async () => {
+    onclick: () => withBusy(sendScriptsBtn, 'Memuat…', async () => {
       const scripts = arc.entries.filter(e => SCRIPT_RE.test(e.path));
       if (!scripts.length) return toast('Tidak ada script di arsip');
       const pb = createProgressBox('Memuat script');
@@ -148,27 +148,27 @@ export async function renderArchive(v) {
       });
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      logOut(`Dimuat ${scripts.length} script ke Extract (${sum.totalEntries} baris).`);
+      logOut(`Dimuat ${scripts.length} script ke Impor (${sum.totalEntries} baris).`);
       S.tool = 'extract';
       await render();
     })
-  }, 'Kirim Script ke Extract');
+  }, 'Kirim script ke Impor');
 
   const tbody = h('tbody');
   function paintTable() {
     const list = filterText ? arc.entries.filter(e => e.path.toLowerCase().includes(filterText)) : arc.entries;
     tbody.replaceChildren(...list.slice(0, 300).map(e => h('tr', {},
       h('td', { class: 'mono' }, e.path),
-      h('td', {}, e.encrypted ? h('span', { class: 'badge err' }, 'Encrypted') : (SCRIPT_RE.test(e.path) ? h('span', { class: 'badge ok' }, 'Script') : h('span', { class: 'badge' }, 'Asset'))),
+      h('td', {}, e.encrypted ? h('span', { class: 'badge err' }, 'Terenkripsi') : (SCRIPT_RE.test(e.path) ? h('span', { class: 'badge ok' }, 'Script') : h('span', { class: 'badge' }, 'Aset'))),
       h('td', { class: 'mono' }, fmtSize(e.size || 0)),
       h('td', { style: 'text-align:right' },
         h('button', {
           class: 'btn sm', disabled: !!e.encrypted,
           onclick: async () => {
             try { download(e.path.split('/').pop(), await arc.handler.extract(arc.source, e)); }
-            catch (err) { toastError('Extract gagal', err); }
+            catch (err) { toastError('Ekstrak gagal', err); }
           }
-        }, 'Extract')
+        }, 'Ekstrak')
       )
     )));
   }
@@ -178,10 +178,10 @@ export async function renderArchive(v) {
     h('div', { class: 'input-row' }, filterInp, extractAllBtn, sendScriptsBtn),
     h('div', { class: 'tbl-wrap' },
       h('table', {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Path'), h('th', {}, 'Type'), h('th', {}, 'Size'), h('th', { style: 'text-align:right' }, 'Action'))),
+        h('thead', {}, h('tr', {}, h('th', {}, 'Jalur'), h('th', {}, 'Jenis'), h('th', {}, 'Ukuran'), h('th', { style: 'text-align:right' }, 'Aksi'))),
         tbody
       )
     )
   );
-  await renderNav();
+  await refreshStats();
 }

@@ -2,9 +2,16 @@
 import { createStore } from './core/db.js';
 import { createSnapshotManager, opfsDirProvider } from './core/snapshot.js';
 import { VERSION } from './core/version.js';
-import { $, lsSet, copyText, logOut, clearConsole } from './ui/dom.js';
-import { ctx, S, ensureWorkspace, registerRoutes, render } from './ui/state.js';
-import { openWorkspaceModal, openFormatsModal } from './ui/modal.js';
+import { listFiles } from './core/project.js';
+import { html, render as mount } from './ui/components/preact.js';
+import { subscribeToasts } from './ui/components/toast.js';
+import { lsGet, lsSet, logOut } from './ui/dom.js';
+import { ctx, ensureWorkspace, registerRoutes } from './ui/state.js';
+import { appStore } from './ui/store.js';
+import { initialRoute, navigate, parseHash } from './ui/router.js';
+import { initSwUpdates } from './ui/shell/sw-update.js';
+import { applyDisplayPrefs } from './ui/shell/display.js';
+import { App } from './ui/shell/app.js';
 import { renderExtract } from './ui/extract.js';
 import { renderTranslate } from './ui/batch.js';
 import { renderRepack } from './ui/repack.js';
@@ -17,40 +24,11 @@ registerRoutes({
   archive: renderArchive
 });
 
-const engineSel = $('#engine-sel');
-if (engineSel) {
-  engineSel.value = S.engine;
-  engineSel.onchange = () => {
-    S.engine = engineSel.value;
-    lsSet('vien.engine', S.engine);
-    logOut(`Engine: ${S.engine}`);
-  };
-}
+// Theme, density and script size apply before anything is drawn, so the page never flashes the default.
+applyDisplayPrefs();
 
-const langSel = $('#lang-sel');
-if (langSel) {
-  langSel.value = S.lang;
-  langSel.onchange = async () => {
-    S.lang = langSel.value === 'en' ? 'en' : 'id';
-    lsSet('vien.lang', S.lang);
-    if (ctx.proj) {
-      ctx.proj.settings.promptLang = S.lang;
-      ctx.proj.settings.qcPromptLang = S.lang;
-      await ctx.store.put('projects', ctx.proj);
-    }
-    logOut(`Target language: ${S.lang.toUpperCase()}`);
-    await render();
-  };
-}
-
-$('#fmt-btn').onclick = () => openFormatsModal();
-$('#ws-btn').onclick = () => openWorkspaceModal();
-$('#log-toggle').onclick = () => {
-  const body = $('#console-body');
-  if (body) body.hidden = !body.hidden;
-};
-$('#con-copy').onclick = () => copyText($('#console-body').textContent || '', 'Log copied');
-$('#con-clear').onclick = () => clearConsole();
+// The toast queue lives in the app store; the shell shows it in #toast.
+subscribeToasts(list => appStore.set({ toasts: list }));
 
 // Persistent notice for IndexedDB conflicts with other tabs; null removes it.
 function dbBanner(text) {
@@ -77,42 +55,13 @@ function dbBanner(text) {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   } catch (e) { /* ignore */ }
 
-  const updBtn = $('#upd-btn');
-  let pendingSw = null;
-  function showUpdate(sw) {
-    pendingSw = sw || pendingSw;
-    if (updBtn) updBtn.hidden = false;
-  }
-  if (updBtn) {
-    updBtn.onclick = () => {
-      if (pendingSw && pendingSw.state === 'installed') {
-        pendingSw.postMessage({ type: 'SKIP_WAITING' });
-      }
-      location.reload();
-    };
-  }
-
-  if ('serviceWorker' in navigator) {
-    const hadCtrl = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadCtrl) showUpdate(null);
-    });
-    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-      .then(reg => {
-        if (reg.waiting && hadCtrl) showUpdate(reg.waiting);
-        reg.addEventListener('updatefound', () => {
-          const nw = reg.installing;
-          if (!nw) return;
-          nw.addEventListener('statechange', () => {
-            if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(nw);
-          });
-        });
-        reg.update().catch(() => {});
-      })
-      .catch(() => {});
-  }
+  initSwUpdates();
 
   await ensureWorkspace();
-  logOut(`VIEN v${VERSION} ready.`);
-  await render();
+  logOut(`VIEN v${VERSION} siap.`);
+  if (!parseHash(location.hash)) {
+    const hasFiles = (await listFiles(ctx.store, ctx.proj.id)).length > 0;
+    navigate(initialRoute(location.hash, { get: lsGet, set: lsSet }, { hasFiles }), { replace: true });
+  }
+  mount(html`<${App} />`, document.getElementById('root'));
 })();

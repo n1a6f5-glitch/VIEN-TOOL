@@ -1,0 +1,184 @@
+/* ui/tokens.css — design tokens (direction "Hangat", see docs/design/DECISION.md).
+   Theme: follows prefers-color-scheme; <html data-theme="light|dark"> overrides it.
+   Density: <html data-density="comfy|compact"> (comfy is the default).
+   Script font: <html data-script-font="serif|sans"> switches TL and JP text together (serif default).
+   All colors are opaque so contrast can be measured; contrast table: docs/design/tokens-draft.md. */
+
+:root {
+  /* Fonts. JP uses plain Yu Gothic / Yu Mincho (not the "UI" cuts) so 「……」 sits mid-line. */
+  --v-font-ui: "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
+  --v-font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Noto Serif", serif;
+  --v-font-sans: var(--v-font-ui);
+  --v-font-jp-serif: "Yu Mincho", YuMincho, "Hiragino Mincho ProN", "Noto Serif JP", serif;
+  --v-font-jp-sans: "Yu Gothic", YuGothic, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --v-font-mono: "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
+  --v-font-script: var(--v-font-serif);
+  --v-font-jp: var(--v-font-jp-serif);
+
+  /* Type scale 12/14/16/18/22; script text sizes are user-adjustable later (F2-D). */
+  --v-fs-12: 12px;
+  --v-fs-14: 14px;
+  --v-fs-16: 16px;
+  --v-fs-18: 18px;
+  --v-fs-22: 22px;
+  --v-fs-script: 16px;
+  --v-lh-script: 1.6;
+  --v-fs-jp: 15px;
+  --v-lh-jp: 1.7;
+
+  /* 4px grid. */
+  --v-s1: 4px;
+  --v-s2: 8px;
+  --v-s3: 12px;
+  --v-s4: 16px;
+  --v-s5: 20px;
+  --v-s6: 24px;
+  /* Density-dependent spacing (comfy). */
+  --v-pad: 16px;
+  --v-gap: 16px;
+  --v-row-pad: 12px;
+
+  --v-radius: 10px;
+  --v-radius-lg: 14px;
+  --v-touch: 44px;
+  --v-dur: 160ms;
+  --v-dur-fast: 120ms;
+  --v-dur-slow: 200ms;
+  --v-ease: cubic-bezier(.2, .7, .3, 1);
+  --v-shadow: 0 12px 32px #0000002e, 0 2px 6px #0000001f; /* sheets and dialogs only */
+  --v-backdrop: #1a181599;
+
+  --v-z-sheet: 1000;
+  --v-z-dialog: 1010;
+  --v-z-busy: 1050;
+  --v-z-toast: 1100;
+
+  /* Light colors. */
+  --v-bg: #f3efe7;
+  --v-surface: #fbf9f4;
+  --v-surface-2: #ece6db;
+  --v-field: #ffffff;
+  --v-ctx: #f6f2ea;
+  --v-line: #ddd5c7;
+  --v-line-strong: #c9bfae;
+  --v-track: #e3dccf;
+  --v-text: #29241d;
+  --v-muted: #625a4e;
+  --v-ctx-text: #4e473d;
+  --v-accent: #1d5f5a;
+  --v-accent-hover: #164b47;
+  --v-on-accent: #ffffff;
+  --v-accent-soft: #d9ebe7;
+  --v-on-accent-soft: #14423e;
+  --v-focus: #1d5f5a;
+  --v-todo-bg: #e7e1d6;
+  --v-todo-fg: #4d473e;
+  --v-draft-bg: #f6e4ad;
+  --v-draft-fg: #5f4600;
+  --v-done-bg: #d6eadb;
+  --v-done-fg: #1b5a2c;
+  --v-flag-bg: #f6d8d3;
+  --v-flag-fg: #8f1d16;
+  --v-draft-text: #7a5400;
+  --v-done-text: #23693a;
+  --v-flag-text: #a3241b;
+  --v-done-bar: #3f8a57;
+  --v-draft-bar: #d3a332;
+  --v-flag-bar: #c4473b;
+  --v-tag-bg: #e9e2f1;
+  --v-tag-fg: #45346a;
+  --v-tag-line: #d6cbe6;
+  --v-mark: #f6e4ad;
+}
+
+:root[data-density="compact"] {
+  --v-pad: 12px;
+  --v-gap: 12px;
+  --v-row-pad: 8px;
+}
+
+:root[data-script-font="sans"] {
+  --v-font-script: var(--v-font-sans);
+  --v-font-jp: var(--v-font-jp-sans);
+}
+
+/* Dark colors: kept in one custom-property set and applied twice (system preference and explicit
+   override) because CSS cannot share a declaration block between a media query and a selector. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --v-backdrop: #000000a6;
+    --v-bg: #1a1815;
+    --v-surface: #22201c;
+    --v-surface-2: #2d2a25;
+    --v-field: #1c1a17;
+    --v-ctx: #1e1c19;
+    --v-line: #3a362f;
+    --v-line-strong: #4d483f;
+    --v-track: #36322c;
+    --v-text: #ede6da;
+    --v-muted: #b2a897;
+    --v-ctx-text: #c7bfb1;
+    --v-accent: #6cc0b5;
+    --v-accent-hover: #86cfc5;
+    --v-on-accent: #0f2421;
+    --v-accent-soft: #1f3633;
+    --v-on-accent-soft: #a6ddd5;
+    --v-focus: #6cc0b5;
+    --v-todo-bg: #34302a;
+    --v-todo-fg: #cfc6b7;
+    --v-draft-bg: #3b3218;
+    --v-draft-fg: #f0d17d;
+    --v-done-bg: #1e3324;
+    --v-done-fg: #95d3a4;
+    --v-flag-bg: #3d2320;
+    --v-flag-fg: #f4a59c;
+    --v-draft-text: #e8c463;
+    --v-done-text: #8ccc9c;
+    --v-flag-text: #f19a90;
+    --v-done-bar: #5aa871;
+    --v-draft-bar: #c99b2e;
+    --v-flag-bar: #d2584b;
+    --v-tag-bg: #302a3b;
+    --v-tag-fg: #d6c9ee;
+    --v-tag-line: #453c55;
+    --v-mark: #4a3d17;
+  }
+}
+:root[data-theme="dark"] {
+  --v-backdrop: #000000a6;
+  --v-bg: #1a1815;
+  --v-surface: #22201c;
+  --v-surface-2: #2d2a25;
+  --v-field: #1c1a17;
+  --v-ctx: #1e1c19;
+  --v-line: #3a362f;
+  --v-line-strong: #4d483f;
+  --v-track: #36322c;
+  --v-text: #ede6da;
+  --v-muted: #b2a897;
+  --v-ctx-text: #c7bfb1;
+  --v-accent: #6cc0b5;
+  --v-accent-hover: #86cfc5;
+  --v-on-accent: #0f2421;
+  --v-accent-soft: #1f3633;
+  --v-on-accent-soft: #a6ddd5;
+  --v-focus: #6cc0b5;
+  --v-todo-bg: #34302a;
+  --v-todo-fg: #cfc6b7;
+  --v-draft-bg: #3b3218;
+  --v-draft-fg: #f0d17d;
+  --v-done-bg: #1e3324;
+  --v-done-fg: #95d3a4;
+  --v-flag-bg: #3d2320;
+  --v-flag-fg: #f4a59c;
+  --v-draft-text: #e8c463;
+  --v-done-text: #8ccc9c;
+  --v-flag-text: #f19a90;
+  --v-done-bar: #5aa871;
+  --v-draft-bar: #c99b2e;
+  --v-flag-bar: #d2584b;
+  --v-tag-bg: #302a3b;
+  --v-tag-fg: #d6c9ee;
+  --v-tag-line: #453c55;
+  --v-mark: #4a3d17;
+}

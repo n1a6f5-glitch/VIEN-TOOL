@@ -1,0 +1,91 @@
+/* Mockup 2 "Netral": cool grey surfaces, indigo accent, sans-serif throughout.
+   Token values are read by scripts/mockup-contrast.mjs; keep one `--v-name: #hex;` per line. */
+@import url("../layout.css");
+
+:root {
+  color-scheme: light;
+  --v-font-ui: "Inter", "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
+  --v-font-script: "Inter", "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
+  --v-font-jp: "Yu Gothic UI", "Yu Gothic", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --v-font-mono: "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
+  --v-radius: 10px;
+  --v-radius-lg: 14px;
+  --v-dur: 140ms;
+
+  --v-bg: #f2f4f7;
+  --v-surface: #ffffff;
+  --v-surface-2: #eaedf2;
+  --v-field: #ffffff;
+  --v-ctx: #f7f8fa;
+  --v-line: #d9dde4;
+  --v-line-strong: #c3c9d3;
+  --v-track: #e1e5eb;
+  --v-text: #1a1e26;
+  --v-muted: #545c6a;
+  --v-ctx-text: #3f4652;
+  --v-accent: #4338ca;
+  --v-accent-hover: #3730a3;
+  --v-on-accent: #ffffff;
+  --v-accent-soft: #e3e2fb;
+  --v-on-accent-soft: #312a91;
+  --v-focus: #4338ca;
+  --v-todo-bg: #e5e8ed;
+  --v-todo-fg: #474e5b;
+  --v-draft-bg: #faeab3;
+  --v-draft-fg: #5d4300;
+  --v-done-bg: #d4eedc;
+  --v-done-fg: #185a30;
+  --v-flag-bg: #f9dad7;
+  --v-flag-fg: #941c17;
+  --v-draft-text: #7a5300;
+  --v-done-text: #1d6a38;
+  --v-flag-text: #b0241c;
+  --v-done-bar: #2f9257;
+  --v-draft-bar: #e0ad2e;
+  --v-flag-bar: #d6453a;
+  --v-tag-bg: #e6eaf2;
+  --v-tag-fg: #2f3a52;
+  --v-tag-line: #cfd6e3;
+  --v-mark: #faeab3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --v-bg: #0f1115;
+    --v-surface: #171a20;
+    --v-surface-2: #21252d;
+    --v-field: #12141a;
+    --v-ctx: #14171c;
+    --v-line: #2c313b;
+    --v-line-strong: #3d4350;
+    --v-track: #2a2f39;
+    --v-text: #e6e8ed;
+    --v-muted: #a2a9b7;
+    --v-ctx-text: #bec4cf;
+    --v-accent: #9b9cff;
+    --v-accent-hover: #b3b4ff;
+    --v-on-accent: #16133d;
+    --v-accent-soft: #262751;
+    --v-on-accent-soft: #c9caff;
+    --v-focus: #9b9cff;
+    --v-todo-bg: #282c34;
+    --v-todo-fg: #c4c9d3;
+    --v-draft-bg: #382f15;
+    --v-draft-fg: #f1d06f;
+    --v-done-bg: #18311f;
+    --v-done-fg: #8bd5a3;
+    --v-flag-bg: #3c1e21;
+    --v-flag-fg: #f6a39c;
+    --v-draft-text: #ebc659;
+    --v-done-text: #7fcd98;
+    --v-flag-text: #f3968e;
+    --v-done-bar: #46a86a;
+    --v-draft-bar: #cfa02c;
+    --v-flag-bar: #dc5a4f;
+    --v-tag-bg: #252b38;
+    --v-tag-fg: #cdd5e6;
+    --v-tag-line: #394152;
+    --v-mark: #45391a;
+  }
+}

@@ -18,7 +18,7 @@ function parseGlossaryText(txt) {
 }
 import { fetchVndb, fetchVndbByUrl } from '../core/vndb.js';
 import { h, toast, toastError, copyText, withBusy, logOut, lsSet } from './dom.js';
-import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, renderNav } from './state.js';
+import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, refreshStats } from './state.js';
 import { renderEditor } from './editor.js';
 import { openPromptModal } from './modal.js';
 
@@ -28,8 +28,8 @@ export async function renderTranslate(v) {
 
   const subbar = h('div', { class: 'subtabs' },
     ...[
-      ['batch', 'AI Batch'],
-      ['glossary', 'Glossary'],
+      ['batch', 'Batch AI'],
+      ['glossary', 'Glosarium'],
       ['editor', 'Editor & QC']
     ].map(([id, lbl]) => h('button', {
       class: 'subtab' + (S.subtab === id ? ' on' : ''),
@@ -59,7 +59,7 @@ export async function renderTranslate(v) {
     const scanBtn = h('button', {
       class: 'btn sm',
       disabled: !files.length,
-      onclick: () => withBusy(scanBtn, 'Scanning...', async () => {
+      onclick: () => withBusy(scanBtn, 'Memindai…', async () => {
         const speakers = await collectSpeakers();
         const curObj = parseGlossaryText(glsBox.value);
         const added = [];
@@ -69,7 +69,7 @@ export async function renderTranslate(v) {
             curObj[spk] = '';
           }
         }
-        if (!added.length) return toast(`Semua ${speakers.length} nama karakter sudah ada di glossary`);
+        if (!added.length) return toast(`Semua ${speakers.length} nama karakter sudah ada di glosarium`);
         glsBox.value = (glsBox.value.trim() ? glsBox.value.trim() + '\n' : '') + added.join('\n');
         logOut(`Ditemukan ${added.length} nama karakter baru dari script.`);
         toast(`+${added.length} nama karakter ditambahkan`);
@@ -79,7 +79,7 @@ export async function renderTranslate(v) {
     const vndbInp = h('input', { class: 'inp', style: 'width:160px', placeholder: 'VNDB ID / URL (v17)' });
     const vndbBtn = h('button', {
       class: 'btn sm',
-      onclick: () => withBusy(vndbBtn, 'Fetching...', async () => {
+      onclick: () => withBusy(vndbBtn, 'Mengambil…', async () => {
         try {
           const val = vndbInp.value.trim();
           if (!val) return toast('Isi VNDB ID atau URL dulu (mis. v17)');
@@ -98,27 +98,27 @@ export async function renderTranslate(v) {
           toast(`VNDB: ${res.matched}/${res.total} karakter cocok`);
         } catch (err) { toastError('VNDB gagal', err); }
       })
-    }, 'Fetch VNDB');
+    }, 'Ambil dari VNDB');
 
     const saveGlsBtn = h('button', {
       class: 'btn sm primary',
-      onclick: () => withBusy(saveGlsBtn, 'Saving...', async () => {
+      onclick: () => withBusy(saveGlsBtn, 'Menyimpan…', async () => {
         const parsed = parseGlossaryText(glsBox.value);
         const sorted = Object.fromEntries(sortGls(parsed));
         await P.setGlossary(ctx.store, p.id, sorted);
         ctx.proj.glossary = sorted;
         const count = files.length ? await P.reapplyGlossary(ctx.store, p.id) : 0;
         markQcDirty();
-        logOut(`Glossary disimpan (${Object.keys(sorted).length} entri, diterapkan ke ${count} baris kosong).`);
+        logOut(`Glosarium disimpan (${Object.keys(sorted).length} entri, diterapkan ke ${count} baris kosong).`);
         toast(`${Object.keys(sorted).length} entri disimpan`);
         await render();
       })
-    }, 'Save & Apply');
+    }, 'Simpan & terapkan');
 
     v.append(
       h('div', { class: 'panel' },
         h('div', { class: 'panel-head' },
-          h('span', {}, `Glossary (${glsEntries.length})`),
+          h('span', {}, `Glosarium (${glsEntries.length})`),
           h('div', { class: 'btn-row' }, scanBtn, vndbInp, vndbBtn, saveGlsBtn)
         ),
         h('div', { class: 'panel-body' }, glsBox)
@@ -144,8 +144,8 @@ export async function renderTranslate(v) {
       fromInp.value = S.batchFrom;
     }
   },
-    h('option', { value: 'todo', selected: S.batchStatus === 'todo' }, 'Untranslated'),
-    h('option', { value: '', selected: S.batchStatus === '' }, 'All lines')
+    h('option', { value: 'todo', selected: S.batchStatus === 'todo' }, 'Belum diterjemahkan'),
+    h('option', { value: '', selected: S.batchStatus === '' }, 'Semua baris')
   );
 
   const fromInp = h('input', { type: 'number', class: 'inp', style: 'width:86px', min: 1, value: S.batchFrom });
@@ -160,7 +160,7 @@ export async function renderTranslate(v) {
     onchange: () => { S.tagless = taglessChk.checked; lsSet('vien.tagless', S.tagless ? '1' : '0'); }
   });
 
-  const outBox = h('textarea', { class: 'inp', rows: 10, readOnly: true, placeholder: 'Klik Generate & Copy untuk membuat batch siap-AI...' });
+  const outBox = h('textarea', { class: 'inp', rows: 10, readOnly: true, placeholder: 'Klik Buat & salin untuk membuat batch siap-AI…' });
   const inBox = h('textarea', { class: 'inp', rows: 10, placeholder: 'Tempel hasil terjemahan AI di sini (000001. ...)...' });
 
   async function buildAndCopy(fromGid) {
@@ -174,11 +174,11 @@ export async function renderTranslate(v) {
     curBatch = b;
     if (!b.count) { outBox.value = ''; return toast('Tidak ada baris di rentang ini'); }
     outBox.value = b.text;
-    await copyText(b.text, `Copied ${b.count} lines (#${b.firstGid}–#${b.lastGid})`);
+    await copyText(b.text, `${b.count} baris disalin (#${b.firstGid}–#${b.lastGid})`);
     logOut(`Batch disalin: ${b.count} baris (#${b.firstGid}–#${b.lastGid}).`);
   }
 
-  const genBtn = h('button', { class: 'btn primary', disabled: !files.length, onclick: () => buildAndCopy(parseInt(fromInp.value, 10) || 1) }, 'Generate & Copy');
+  const genBtn = h('button', { class: 'btn primary', disabled: !files.length, onclick: () => buildAndCopy(parseInt(fromInp.value, 10) || 1) }, 'Buat & salin');
   const nextBtn = h('button', {
     class: 'btn', disabled: !files.length,
     onclick: async () => {
@@ -187,24 +187,24 @@ export async function renderTranslate(v) {
       S.batchFrom = nextFrom;
       await buildAndCopy(nextFrom);
     }
-  }, 'Next >>');
+  }, 'Berikutnya >>');
 
   const editPromptBtn = h('button', {
     class: 'btn sm',
     onclick: () => openPromptModal(p, S.lang, () => render())
-  }, (p.settings && p.settings.useCustomPrompt) ? 'Edit Prompt (Custom)' : 'Edit Prompt');
+  }, (p.settings && p.settings.useCustomPrompt) ? 'Ubah prompt (kustom)' : 'Ubah prompt');
 
-  const undoLabel = () => (undoInfo ? `Urungkan: ${undoInfo.label}` : 'Undo');
+  const undoLabel = () => (undoInfo ? `Urungkan: ${undoInfo.label}` : 'Urungkan');
   const undoBtn = h('button', {
     class: 'btn sm', disabled: !undoInfo,
     onclick: async () => {
-      await withBusy(undoBtn, 'Undoing...', async () => {
+      await withBusy(undoBtn, 'Mengurungkan…', async () => {
         const n = await P.undoApply(ctx.store, p.id);
         markQcDirty();
         ctx.proj = await P.ensureMigrated(ctx.store, p.id);
-        logOut(`Undo: ${n} baris dikembalikan.`);
+        logOut(`Urungkan: ${n} baris dikembalikan.`);
         toast(`${n} baris dikembalikan`);
-        await renderNav();
+        await refreshStats();
       });
       // After withBusy: it restores the text and enabled state it saw when it started.
       await refreshUndo();
@@ -219,16 +219,16 @@ export async function renderTranslate(v) {
   async function runApply(txt, btn) {
     const trimmed = String(txt || '').trim();
     if (!trimmed) return toast('Tempel hasil terjemahan dulu');
-    await withBusy(btn, 'Applying...', async () => {
+    await withBusy(btn, 'Menerapkan…', async () => {
       const r = await P.applyBatch(ctx.store, p.id, trimmed);
       markQcDirty();
       ctx.proj = await P.ensureMigrated(ctx.store, p.id);
       await refreshUndo();
       if (r.applied) inBox.value = '';
-      const msg = `Applied ${r.applied}` + (r.fixed ? `, ${r.fixed} auto-fixed` : '') + (r.flagged ? `, ${r.flagged} flagged` : '') + (r.unreadable.length ? `, ${r.unreadable.length} unreadable` : '');
+      const msg = `${r.applied} baris diterapkan` + (r.fixed ? `, ${r.fixed} diperbaiki otomatis` : '') + (r.flagged ? `, ${r.flagged} ditandai flag` : '') + (r.unreadable.length ? `, ${r.unreadable.length} tidak terbaca` : '');
       logOut(msg + '.');
       toast(msg);
-      await renderNav();
+      await refreshStats();
     });
   }
 
@@ -247,26 +247,26 @@ export async function renderTranslate(v) {
         toastError('Gagal baca clipboard (izinkan akses clipboard)', err);
       }
     }
-  }, 'Paste & Apply');
+  }, 'Tempel & terapkan');
 
   const applyBtn = h('button', {
     class: 'btn', disabled: !files.length,
     onclick: () => runApply(inBox.value, applyBtn)
-  }, 'Apply');
+  }, 'Terapkan');
 
   v.append(
     h('div', { class: 'grid-2' },
       h('div', { class: 'panel' },
-        h('div', { class: 'panel-head' }, h('span', {}, 'Export Batch'), editPromptBtn),
+        h('div', { class: 'panel-head' }, h('span', {}, 'Ekspor batch'), editPromptBtn),
         h('div', { class: 'panel-body' },
-          h('div', { class: 'check-row' }, scopeSel, statusSel, h('label', { class: 'chk' }, 'From:', fromInp), h('label', { class: 'chk' }, 'Size:', sizeInp)),
-          h('label', { class: 'chk' }, taglessChk, 'Strip edge <T#> tags'),
+          h('div', { class: 'check-row' }, scopeSel, statusSel, h('label', { class: 'chk' }, 'Dari:', fromInp), h('label', { class: 'chk' }, 'Jumlah:', sizeInp)),
+          h('label', { class: 'chk' }, taglessChk, 'Buang tag <T#> di tepi'),
           h('div', { class: 'btn-row' }, genBtn, nextBtn),
           outBox
         )
       ),
       h('div', { class: 'panel' },
-        h('div', { class: 'panel-head' }, h('span', {}, 'Apply Output'), undoBtn),
+        h('div', { class: 'panel-head' }, h('span', {}, 'Terapkan hasil'), undoBtn),
         h('div', { class: 'panel-body' },
           inBox,
           h('div', { class: 'btn-row' }, pasteApplyBtn, applyBtn)

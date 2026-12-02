@@ -21,6 +21,7 @@ export function listShellFiles() {
     ...['index.html', 'app.js', 'manifest.json'].filter(f => fs.existsSync(path.join(ROOT, f))),
     ...walk('core', n => n.endsWith('.js')),
     ...walk('ui', n => /\.(js|css)$/.test(n)),
+    ...walk('vendor', n => n.endsWith('.js')),
     ...walk('icons', () => true)
   ];
   return ['./', ...[...new Set(files)].sort().map(f => './' + f)];

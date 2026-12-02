@@ -1,18 +1,15 @@
 // Browser performance benchmark & regression gate on a 22,024-entry project across 100 .scn files (5 MB blobs).
-// Verifies: (1) tab switch <= 100ms on 1x CPU and <= 300ms on 4x CPU throttle, (2) bounded DOM card count,
-// (3) O(1) single-card status toggle & header update, (4) jump to #gid on 22,024 entries.
+// Verifies: (1) route switch <= 100ms on 1x CPU and <= 300ms on 4x CPU throttle, (2) bounded DOM card count,
+// (3) O(1) single-card status toggle & progress pill update, (4) jump to #gid on 22,024 entries.
+// Heavy, so not part of npm run smoke: npm run perf:ui
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-
-const { chromium } = createRequire(import.meta.url)(
-  fs.existsSync('/opt/npm-tools/node_modules/playwright') ? '/opt/npm-tools/node_modules/playwright' : 'playwright'
-);
+import { chromium } from 'playwright';
 
 const root = path.resolve('.');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const srv = http.createServer((q, r) => {
   let p = path.join(root, decodeURIComponent(q.url.split('?')[0]));
   if (p.endsWith(path.sep) || q.url === '/') p = path.join(root, 'index.html');
@@ -29,16 +26,17 @@ const pg = await ctx.newPage();
 const errs = [];
 pg.on('pageerror', e => errs.push(String(e)));
 
-await pg.goto(`http://localhost:${port}/`);
-await pg.waitForSelector('#view input');
+await pg.goto(`http://localhost:${port}/#/impor`);
+await pg.waitForSelector('[data-testid="project-picker"]');
 
 const seedMs = await pg.evaluate(async () => {
   const t0 = performance.now();
-  const { createStore, uid } = await import('./core/db.js');
+  const { uid } = await import('./core/db.js');
   const P = await import('./core/project.js');
-  const st = await createStore();
+  // The app's own store (DB "vien"), so the reload below opens this project.
+  const st = (await import('./ui/state.js')).ctx.store;
   const proj = await P.createProject(st, 'Senren Banka 22024');
-  localStorage.setItem('kopipe.pid', proj.id);
+  localStorage.setItem('vien.pid', proj.id);
 
   const files = [], blobs = [], entries = [];
   const pStats = { total: 0, todo: 0, draft: 0, done: 0, flag: 0 };
@@ -85,72 +83,73 @@ const seedMs = await pg.evaluate(async () => {
 });
 console.log(`  ok  seeded 22,024 entries across 100 .scn files (5 MB blobs) in ${seedMs} ms`);
 
+await pg.goto(`http://localhost:${port}/#/editor`);
 await pg.reload();
-await pg.waitForSelector('.card');
+await pg.waitForSelector('[data-testid="entry-card"]');
 
-const cardCount = await pg.$$eval('.card', els => els.length);
+const cardCount = await pg.$$eval('[data-testid="entry-card"]', els => els.length);
 assert.ok(cardCount > 0 && cardCount <= 50, `Expected <= 50 cards in DOM, got ${cardCount}`);
 console.log(`  ok  Edit DOM bounded to ${cardCount} cards (out of 22,024 entries)`);
 
-const tabSelectors = {
-  Batch: 'textarea[readonly]',
-  QC: '.chip',
-  Kamus: 'textarea',
-  Berkas: 'table',
-  Setelan: 'input[type="number"]',
-  Edit: '.card'
-};
+// Old screens hosted by the shell; Cek shows the same screen as Editor until F3, so it is not timed twice.
+const ROUTES = ['batch', 'kamus', 'impor', 'build', 'arsip', 'editor'];
 
-async function measureAllTabs() {
+async function measureAllRoutes() {
   const res = {};
-  for (const [tab, sel] of Object.entries(tabSelectors)) {
-    const ms = await pg.evaluate(async ({ tName, targetSel }) => {
-      const btn = [...document.querySelectorAll('#nav button')].find(b => b.textContent.trim() === tName);
+  for (const route of ROUTES) {
+    res[route] = await pg.evaluate(async r => {
       const t0 = performance.now();
-      btn.click();
-      while (!document.querySelector('#view ' + targetSel)) {
-        await new Promise(r => setTimeout(r, 2));
-      }
-      await new Promise(r => requestAnimationFrame(r));
+      location.hash = '#/' + r;
+      const drawn = () => {
+        const host = document.querySelector(`.legacy-host[data-route="${r}"]`);
+        const c = host && host.querySelector('.container');
+        return c && c.childElementCount > 0 && (r !== 'editor' || c.querySelector('[data-testid="entry-card"]'));
+      };
+      while (!drawn()) await new Promise(ok => setTimeout(ok, 2));
+      await new Promise(ok => requestAnimationFrame(ok));
       return Math.round(performance.now() - t0);
-    }, { tName: tab, targetSel: sel });
-    res[tab] = ms;
+    }, route);
   }
   return res;
 }
 
-const desktopMs = await measureAllTabs();
-console.log('  ok  1x CPU tab switch (ms):', JSON.stringify(desktopMs));
-for (const [tab, ms] of Object.entries(desktopMs)) {
-  assert.ok(ms <= 100, `1x CPU tab switch for ${tab} took ${ms}ms (> 100ms limit)`);
+const desktopMs = await measureAllRoutes();
+console.log('  ok  1x CPU route switch (ms):', JSON.stringify(desktopMs));
+for (const [route, ms] of Object.entries(desktopMs)) {
+  assert.ok(ms <= 100, `1x CPU route switch for ${route} took ${ms}ms (> 100ms limit)`);
 }
 
-// Single-card status toggle on 22,024 entries
+// Single-card status toggle on 22,024 entries; the pill reads the store that refreshStats() fills.
 const toggleMs = await pg.evaluate(async () => {
-  const before = document.querySelector('#prog').textContent;
-  const btn = document.querySelector('.card button');
+  const pill = document.querySelector('[data-testid="progress-pill"]');
+  const before = pill.textContent;
+  const btn = document.querySelector('[data-testid="entry-card"] [data-testid="entry-done"]');
   const t0 = performance.now();
   btn.click();
-  while (document.querySelector('#prog').textContent === before) {
-    await new Promise(r => setTimeout(r, 2));
-  }
+  while (pill.textContent === before) await new Promise(r => setTimeout(r, 2));
   return Math.round(performance.now() - t0);
 });
-console.log(`  ok  single-card status toggle + header counter update: ${toggleMs} ms`);
+console.log(`  ok  single-card status toggle + progress pill update: ${toggleMs} ms`);
 assert.ok(toggleMs <= 100, `Single-card toggle took ${toggleMs}ms`);
 
-// Jump to #15000 on 22,024 entries
-await pg.fill('input[placeholder="#gid"]', '15000');
-await pg.click('button:has-text("Lompat")');
-await pg.waitForSelector('.card[data-gid="15000"]');
+// Jump to #15000 on 22,024 entries through the editor search (#ID).
+const search = pg.locator('.legacy-host input[placeholder*="#ID"]');
+await search.fill('#15000');
+await search.press('Enter');
+await pg.waitForSelector('[data-testid="entry-card"][data-gid="15000"]');
 console.log('  ok  jump to #15000 on 22,024 entries');
+// Clear the search again so the throttled run times the same unfiltered editor as the 1x run.
+await search.fill('');
+await search.press('Enter');
+await pg.waitForFunction(() => document.querySelectorAll('[data-testid="entry-card"]').length > 1);
 
 // 4x CPU throttling benchmark
-await pg.setCPUThrottlingRate(4);
-const throttledMs = await measureAllTabs();
-console.log('  ok  4x CPU throttle tab switch (ms):', JSON.stringify(throttledMs));
-for (const [tab, ms] of Object.entries(throttledMs)) {
-  assert.ok(ms <= 300, `4x CPU tab switch for ${tab} took ${ms}ms (> 300ms limit)`);
+const cdp = await ctx.newCDPSession(pg);
+await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+const throttledMs = await measureAllRoutes();
+console.log('  ok  4x CPU throttle route switch (ms):', JSON.stringify(throttledMs));
+for (const [route, ms] of Object.entries(throttledMs)) {
+  assert.ok(ms <= 300, `4x CPU route switch for ${route} took ${ms}ms (> 300ms limit)`);
 }
 
 assert.deepEqual(errs, [], 'No page errors during perf benchmark');

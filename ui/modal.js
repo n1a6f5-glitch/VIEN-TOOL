@@ -1,13 +1,14 @@
 // ui/modal.js – In-app modals: Confirm, Formats registry, Log inspector, Workspaces, Find & Replace.
+// Display text is Indonesian; strings kept in English are listed in docs/design/strings-kept-en.md.
 import * as P from '../core/project.js';
-import * as W from '../core/services/workspace.js';
 import { ARCHIVE_HANDLERS } from '../core/archives/index.js';
 import { formatLog } from '../core/log.js';
 import { formatSnapshotTime } from '../core/snapshot.js';
-import { h, toast, toastError, copyText, download, withBusy, logOut } from './dom.js';
+import { h, toast, toastError, copyText, withBusy, logOut } from './dom.js';
 import { ctx, render, markQcDirty } from './state.js';
+import { createWorkspace, backupWorkspace, restoreWorkspace, deleteWorkspace } from './workspace-actions.js';
 
-export function confirmModal({ title = 'Confirm', message = '', confirmLabel = 'Confirm', danger = false } = {}) {
+export function confirmModal({ title = 'Konfirmasi', message = '', confirmLabel = 'Lanjutkan', danger = false } = {}) {
   return new Promise(resolve => {
     const prevFocus = document.activeElement;
     let settled = false;
@@ -26,9 +27,9 @@ export function confirmModal({ title = 'Confirm', message = '', confirmLabel = '
       onclick: e => { if (e.target === bg) close(false); }
     },
       h('div', { class: 'modal-card' },
-        h('div', { class: 'modal-head' }, h('h3', {}, title), h('button', { class: 'btn sm', onclick: () => close(false) }, '×')),
+        h('div', { class: 'modal-head' }, h('h3', {}, title), h('button', { class: 'btn sm', 'aria-label': 'Tutup', onclick: () => close(false) }, '×')),
         h('p', { style: 'margin:0 0 16px;white-space:pre-wrap;color:var(--text-muted)' }, message),
-        h('div', { class: 'btn-row', style: 'justify-content:flex-end' }, h('button', { class: 'btn', onclick: () => close(false) }, 'Cancel'), okBtn)
+        h('div', { class: 'btn-row', style: 'justify-content:flex-end' }, h('button', { class: 'btn', onclick: () => close(false) }, 'Batal'), okBtn)
       )
     );
     document.addEventListener('keydown', onKey);
@@ -41,21 +42,21 @@ export function openFormatsModal() {
   const onKey = e => { if (e.key === 'Escape') close(); };
   const close = () => { document.removeEventListener('keydown', onKey); bg.remove(); };
   const scriptRows = [
-    ['Kirikiri / KAG', '.ks, .txt, .scn (PSB / MDF / XOR)', 'Dialogue, choices (selects/selectInfo), multi-lang slots 0..3'],
-    ['Artemis Engine', '.ast, .txt', 'Dialogue, choices (select.ja), phonechat stickers, Multi-Lang ja/en/id'],
-    ['VNTextPatch', '.json', 'Message & speaker array (optional bookmark filter)']
+    ['Kirikiri / KAG', '.ks, .txt, .scn (PSB / MDF / XOR)', 'Dialog, pilihan (selects/selectInfo), slot multi-bahasa 0..3'],
+    ['Artemis Engine', '.ast, .txt', 'Dialog, pilihan (select.ja), stiker phonechat, multi-bahasa ja/en/id'],
+    ['VNTextPatch', '.json', 'Larik pesan & speaker (filter bookmark opsional)']
   ];
   const bg = h('div', {
     class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
     onclick: e => { if (e.target === bg) close(); }
   },
     h('div', { class: 'modal-card', style: 'max-width:660px' },
-      h('div', { class: 'modal-head' }, h('h3', {}, 'Supported Formats'), h('button', { class: 'btn sm', onclick: close }, 'Close')),
+      h('div', { class: 'modal-head' }, h('h3', {}, 'Format yang didukung'), h('button', { class: 'btn sm', onclick: close }, 'Tutup')),
       h('div', { class: 'field-group', style: 'margin-bottom:14px' },
-        h('div', { class: 'field-label' }, 'Script Engines'),
+        h('div', { class: 'field-label' }, 'Engine skrip'),
         h('div', { class: 'tbl-wrap' },
           h('table', {},
-            h('thead', {}, h('tr', {}, h('th', {}, 'Engine'), h('th', {}, 'Extensions'), h('th', {}, 'Support'))),
+            h('thead', {}, h('tr', {}, h('th', {}, 'Engine'), h('th', {}, 'Ekstensi'), h('th', {}, 'Dukungan'))),
             h('tbody', {}, ...scriptRows.map(([eng, ext, desc]) =>
               h('tr', {}, h('td', { style: 'font-weight:600' }, eng), h('td', { class: 'mono' }, ext), h('td', { class: 'dim' }, desc))
             ))
@@ -63,15 +64,15 @@ export function openFormatsModal() {
         )
       ),
       h('div', { class: 'field-group' },
-        h('div', { class: 'field-label' }, 'Archive Handlers (Dynamic Registry)'),
+        h('div', { class: 'field-label' }, 'Penangan arsip (registri dinamis)'),
         h('div', { class: 'tbl-wrap' },
           h('table', {},
-            h('thead', {}, h('tr', {}, h('th', {}, 'Archive'), h('th', {}, 'Extensions'), h('th', {}, 'Pack Targets'))),
+            h('thead', {}, h('tr', {}, h('th', {}, 'Arsip'), h('th', {}, 'Ekstensi'), h('th', {}, 'Target pack'))),
             h('tbody', {}, ...ARCHIVE_HANDLERS.map(a =>
               h('tr', {},
                 h('td', { style: 'font-weight:600' }, a.label),
                 h('td', { class: 'mono' }, a.exts.join(', ')),
-                h('td', { class: 'mono dim' }, (a.packTargets || []).map(t => t.label).join(' · ') || 'Read-only')
+                h('td', { class: 'mono dim' }, (a.packTargets || []).map(t => t.label).join(' · ') || 'Hanya baca')
               )
             ))
           )
@@ -86,7 +87,7 @@ export function openFormatsModal() {
 export function openLogModal(fileRec, isExport = false) {
   const logData = isExport ? fileRec.exportLog : fileRec.importLog;
   const entries = (logData && logData.entries) || [];
-  const text = entries.length ? formatLog(logData) : 'No log entries recorded.';
+  const text = entries.length ? formatLog(logData) : 'Belum ada catatan log.';
   const onKey = e => { if (e.key === 'Escape') close(); };
   const close = () => { document.removeEventListener('keydown', onKey); bg.remove(); };
   const bg = h('div', {
@@ -95,12 +96,12 @@ export function openLogModal(fileRec, isExport = false) {
   },
     h('div', { class: 'modal-card', style: 'max-width:740px' },
       h('div', { class: 'modal-head' },
-        h('h3', {}, `${isExport ? 'Repack' : 'Extract'} Log · ${fileRec.path || fileRec.name}`),
-        h('button', { class: 'btn sm', onclick: close }, 'Close')
+        h('h3', {}, `Log ${isExport ? 'repack' : 'ekstrak'} · ${fileRec.path || fileRec.name}`),
+        h('button', { class: 'btn sm', onclick: close }, 'Tutup')
       ),
       h('pre', { class: 'console-body', style: 'display:block;max-height:55vh' }, text),
       h('div', { class: 'btn-row', style: 'margin-top:12px;justify-content:flex-end' },
-        h('button', { class: 'btn sm', onclick: () => copyText(text, 'Log copied') }, 'Copy Log')
+        h('button', { class: 'btn sm', onclick: () => copyText(text, 'Log disalin') }, 'Salin log')
       )
     )
   );
@@ -170,19 +171,13 @@ export async function openWorkspaceModal() {
   const onKey = e => { if (e.key === 'Escape') close(); };
   const close = () => { document.removeEventListener('keydown', onKey); bg.remove(); };
 
-  const newInp = h('input', { class: 'inp grow', placeholder: 'New workspace name...', 'data-testid': 'ws-new-name' });
+  const newInp = h('input', { class: 'inp grow', placeholder: 'Nama proyek baru…', 'data-testid': 'ws-new-name' });
   const restoreInp = h('input', {
     type: 'file', accept: '.zip,.vien,.json,.gz,.kopipe', hidden: true, 'data-testid': 'ws-restore-input',
     onchange: async () => {
       const f = restoreInp.files[0]; restoreInp.value = '';
       if (!f) return;
-      await withBusy('Memulihkan backup…', async progress => {
-        const res = await W.restoreProject(ctx.store, f, { onProgress: progress });
-        ctx.proj = await P.ensureMigrated(ctx.store, res.project.id);
-        toast(`Restored "${res.project.name}" (${res.entries} lines)`);
-        close();
-        await render();
-      });
+      await restoreWorkspace(f, close);
     }
   });
 
@@ -193,32 +188,21 @@ export async function openWorkspaceModal() {
       style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:' + (active ? 'var(--surface-3)' : 'var(--bg)')
     },
       h('div', {},
-        h('div', { style: 'font-weight:600' }, p.name, active ? [' ', h('span', { class: 'badge ok', style: 'margin-left:6px' }, 'Active')] : null),
-        h('div', { class: 'dim' }, `${s.done}/${s.total} lines`)
+        h('div', { style: 'font-weight:600' }, p.name, active ? [' ', h('span', { class: 'badge ok', style: 'margin-left:6px' }, 'Aktif')] : null),
+        h('div', { class: 'dim' }, `${s.done}/${s.total} baris`)
       ),
       h('div', { class: 'btn-row' },
         !active ? h('button', { class: 'btn sm', onclick: async () => {
           ctx.proj = await P.ensureMigrated(ctx.store, p.id);
           localStorage.setItem('vien.pid', ctx.proj.id);
           markQcDirty(); close(); await render();
-        } }, 'Open') : null,
-        h('button', { class: 'btn sm', onclick: () => withBusy('Membuat backup…', async progress => {
-          const bk = await W.backupProject(ctx.store, p.id, { onProgress: progress });
-          download(bk.filename, bk.blob, bk.mime);
-          toast(`Backed up ${bk.filename}`);
-        }), 'data-testid': 'ws-backup' }, 'Backup'),
+        } }, 'Buka') : null,
+        h('button', { class: 'btn sm', onclick: () => backupWorkspace(p.id), 'data-testid': 'ws-backup' }, 'Backup'),
         list.length > 1 ? h('button', { class: 'btn sm danger', onclick: async () => {
-          const ok = await confirmModal({ title: 'Delete Workspace', message: `Delete "${p.name}" and all its files?`, confirmLabel: 'Delete', danger: true });
+          const ok = await confirmModal({ title: 'Hapus proyek', message: `Hapus "${p.name}" beserta semua file-nya?`, confirmLabel: 'Hapus', danger: true });
           if (!ok) return;
-          await withBusy('Menghapus workspace…', async () => {
-            await P.deleteProject(ctx.store, p.id);
-            if (ctx.snapshots) {
-              try { await ctx.snapshots.deleteProjectSnapshots(p.id); } catch (e) { logOut(`Snapshot workspace tidak terhapus: ${e.message || e}`); }
-            }
-            if (ctx.proj && ctx.proj.id === p.id) ctx.proj = null;
-            close(); await render();
-          });
-        } }, 'Delete') : null
+          await deleteWorkspace(p.id, close);
+        } }, 'Hapus') : null
       )
     );
   });
@@ -228,16 +212,14 @@ export async function openWorkspaceModal() {
     onclick: e => { if (e.target === bg) close(); }
   },
     h('div', { class: 'modal-card', style: 'max-width:600px', 'data-testid': 'modal-workspace' },
-      h('div', { class: 'modal-head' }, h('h3', {}, 'Workspaces & Backup'), h('button', { class: 'btn sm', onclick: close }, 'Close')),
+      h('div', { class: 'modal-head' }, h('h3', {}, 'Proyek & Backup'), h('button', { class: 'btn sm', onclick: close }, 'Tutup')),
       h('div', { class: 'input-row', style: 'margin-bottom:12px' },
         newInp,
         h('button', { class: 'btn primary sm', onclick: async () => {
-          const p = await P.createProject(ctx.store, newInp.value.trim() || 'Workspace', { quoteMode: 'keep', batchSize: 300 });
-          ctx.proj = p;
-          localStorage.setItem('vien.pid', p.id);
-          markQcDirty(); close(); await render();
-        }, 'data-testid': 'ws-new' }, 'New Workspace'),
-        h('button', { class: 'btn sm', onclick: () => restoreInp.click(), 'data-testid': 'ws-restore' }, 'Restore Backup'),
+          await createWorkspace(newInp.value);
+          close(); await render();
+        }, 'data-testid': 'ws-new' }, 'Proyek baru'),
+        h('button', { class: 'btn sm', onclick: () => restoreInp.click(), 'data-testid': 'ws-restore' }, 'Pulihkan backup'),
         restoreInp
       ),
       storageRow(),
@@ -259,22 +241,22 @@ export function openFindReplaceModal(files) {
     if (changed) render();
   };
 
-  const findInp = h('input', { class: 'inp grow', placeholder: 'Find...', 'data-testid': 'fr-find' });
-  const repInp = h('input', { class: 'inp grow', placeholder: 'Replace with...', 'data-testid': 'fr-replace' });
+  const findInp = h('input', { class: 'inp grow', placeholder: 'Cari…', 'data-testid': 'fr-find' });
+  const repInp = h('input', { class: 'inp grow', placeholder: 'Ganti dengan…', 'data-testid': 'fr-replace' });
   const regexChk = h('input', { type: 'checkbox' });
   const caseChk = h('input', { type: 'checkbox' });
   const wordChk = h('input', { type: 'checkbox' });
   const keepCaseChk = h('input', { type: 'checkbox' });
   const tlOnlyChk = h('input', { type: 'checkbox' });
   const targetSel = h('select', { class: 'inp' },
-    h('option', { value: 'tgt' }, 'Translation'),
-    h('option', { value: 'speaker' }, 'Speaker name')
+    h('option', { value: 'tgt' }, 'Terjemahan'),
+    h('option', { value: 'speaker' }, 'Nama speaker')
   );
   const scopeSel = h('select', { class: 'inp' },
-    h('option', { value: '' }, 'Whole project'),
+    h('option', { value: '' }, 'Seluruh proyek'),
     ...files.map(f => h('option', { value: f.id }, f.path || f.name))
   );
-  const info = h('div', { class: 'dim', 'data-testid': 'fr-info' }, 'Type a query to preview.');
+  const info = h('div', { class: 'dim', 'data-testid': 'fr-info' }, 'Ketik kata kunci untuk melihat pratinjau.');
   const result = h('div', { class: 'dim', 'data-testid': 'fr-result' });
 
   // Returns null when a single-file scope is selected but cannot be resolved, so a stale or
@@ -300,10 +282,10 @@ export function openFindReplaceModal(files) {
   const preview = async () => {
     const my = ++seq;
     const opts = buildOpts();
-    if (!opts) { info.textContent = 'Selected file is no longer available.'; return; }
-    if (!opts.findText) { info.textContent = 'Type a query to preview.'; return; }
+    if (!opts) { info.textContent = 'File yang dipilih sudah tidak ada.'; return; }
+    if (!opts.findText) { info.textContent = 'Ketik kata kunci untuk melihat pratinjau.'; return; }
     const re = P.buildFindRegex(opts.findText, opts);
-    if (!re) { info.textContent = 'Invalid pattern.'; return; }
+    if (!re) { info.textContent = 'Pola tidak valid.'; return; }
     const es = await P.listEntries(ctx.store, ctx.proj.id, { fid: opts.fid });
     if (my !== seq || closed) return;
     // Mirror the filters of replaceInTranslations so the preview matches what Replace will do.
@@ -314,7 +296,7 @@ export function openFindReplaceModal(files) {
       const n = P.countSafeMatches(text, re);
       if (n) { occ += n; lines++; }
     }
-    info.textContent = `${occ} occurrences in ${lines} lines`;
+    info.textContent = `${occ} kemunculan di ${lines} baris`;
   };
   const schedule = () => { clearTimeout(timer); timer = setTimeout(preview, 250); };
   for (const el of [findInp, repInp]) el.addEventListener('input', schedule);
@@ -327,15 +309,15 @@ export function openFindReplaceModal(files) {
       const n = await P.undoApply(ctx.store, ctx.proj.id);
       if (n) { changed = true; markQcDirty(); }
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      result.textContent = `Restored ${n} lines.`;
+      result.textContent = `Dikembalikan ${n} baris.`;
       await preview();
-    } catch (err) { toastError('Undo failed', err); } finally { busy = false; await refreshUndo(); }
-  } }, 'Undo');
+    } catch (err) { toastError('Urungkan gagal', err); } finally { busy = false; await refreshUndo(); }
+  } }, 'Urungkan');
   // The stack is shared with Apply batch / Fix tags / speaker rename, so the label says what will be undone.
   const refreshUndo = async () => {
     const info = await P.canUndo(ctx.store, ctx.proj.id).catch(() => null);
     if (closed) return;
-    undoBtn.textContent = info ? `Urungkan: ${info.label}` : 'Undo';
+    undoBtn.textContent = info ? `Urungkan: ${info.label}` : 'Urungkan';
     undoBtn.disabled = !info;
   };
   refreshUndo();
@@ -343,43 +325,43 @@ export function openFindReplaceModal(files) {
   const replaceBtn = h('button', { class: 'btn primary', 'data-testid': 'fr-apply', onclick: async () => {
     if (busy) return;
     const opts = buildOpts();
-    if (!opts) return toast('Selected file is no longer available');
-    if (!opts.findText) return toast('Type a query first');
-    if (!P.buildFindRegex(opts.findText, opts)) return toast('Invalid pattern');
+    if (!opts) return toast('File yang dipilih sudah tidak ada');
+    if (!opts.findText) return toast('Ketik kata kunci dulu');
+    if (!P.buildFindRegex(opts.findText, opts)) return toast('Pola tidak valid');
     busy = true; replaceBtn.disabled = true;
     try {
       const r = await P.replaceInTranslations(ctx.store, ctx.proj.id, opts);
       if (r.replacedEntries) { changed = true; markQcDirty(); }
       ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      result.textContent = `Replaced ${r.occurrences} occurrences in ${r.replacedEntries} lines.`;
+      result.textContent = `Diganti ${r.occurrences} kemunculan di ${r.replacedEntries} baris.`;
       await preview();
-    } catch (err) { toastError('Replace failed', err); } finally { busy = false; replaceBtn.disabled = false; await refreshUndo(); }
-  } }, 'Replace All');
+    } catch (err) { toastError('Ganti gagal', err); } finally { busy = false; replaceBtn.disabled = false; await refreshUndo(); }
+  } }, 'Ganti semua');
 
   const bg = h('div', {
     class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
     onclick: e => { if (e.target === bg) close(); }
   },
     h('div', { class: 'modal-card', 'data-testid': 'modal-find-replace' },
-      h('div', { class: 'modal-head' }, h('h3', {}, 'Find & Replace'), h('button', { class: 'btn sm', onclick: close }, 'Close')),
+      h('div', { class: 'modal-head' }, h('h3', {}, 'Find & Replace'), h('button', { class: 'btn sm', onclick: close }, 'Tutup')),
       h('div', { class: 'container', style: 'gap:10px' },
-        h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Find'), findInp),
-        h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Replace'), repInp),
+        h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Cari'), findInp),
+        h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Ganti dengan'), repInp),
         h('div', { class: 'btn-row', style: 'flex-wrap:wrap' },
           h('label', { class: 'chk' }, regexChk, 'Regex'),
-          h('label', { class: 'chk' }, caseChk, 'Match case'),
-          h('label', { class: 'chk' }, wordChk, 'Whole word'),
-          h('label', { class: 'chk' }, keepCaseChk, 'Preserve case'),
-          h('label', { class: 'chk' }, tlOnlyChk, 'Translated only')
+          h('label', { class: 'chk' }, caseChk, 'Cocokkan huruf besar/kecil'),
+          h('label', { class: 'chk' }, wordChk, 'Kata utuh'),
+          h('label', { class: 'chk' }, keepCaseChk, 'Pertahankan huruf besar/kecil'),
+          h('label', { class: 'chk' }, tlOnlyChk, 'Hanya yang sudah diterjemahkan')
         ),
         h('div', { class: 'input-row' },
-          h('div', { class: 'field-group grow' }, h('label', { class: 'field-label' }, 'Target'), targetSel),
-          h('div', { class: 'field-group grow' }, h('label', { class: 'field-label' }, 'Scope'), scopeSel)
+          h('div', { class: 'field-group grow' }, h('label', { class: 'field-label' }, 'Sasaran'), targetSel),
+          h('div', { class: 'field-group grow' }, h('label', { class: 'field-label' }, 'Cakupan'), scopeSel)
         ),
         info,
         result,
         h('div', { class: 'btn-row', style: 'justify-content:flex-end' },
-          h('button', { class: 'btn', onclick: close, 'data-testid': 'fr-close' }, 'Close'),
+          h('button', { class: 'btn', onclick: close, 'data-testid': 'fr-close' }, 'Tutup'),
           undoBtn,
           replaceBtn
         )
@@ -409,14 +391,14 @@ export function openPromptModal(proj, lang, onSaved) {
     onclick: e => { if (e.target === bg) close(); }
   },
     h('div', { class: 'modal-card', style: 'max-width:680px' },
-      h('div', { class: 'modal-head' }, h('h3', {}, `AI Prompt (${lang.toUpperCase()})`), h('button', { class: 'btn sm', onclick: close }, 'Close')),
+      h('div', { class: 'modal-head' }, h('h3', {}, `Prompt AI (${lang.toUpperCase()})`), h('button', { class: 'btn sm', onclick: close }, 'Tutup')),
       h('div', { class: 'container', style: 'gap:10px' },
-        h('label', { class: 'chk' }, useCustomChk, 'Gunakan custom prompt ini saat Generate Batch'),
+        h('label', { class: 'chk' }, useCustomChk, 'Gunakan prompt kustom ini saat membuat batch'),
         ta,
         h('div', { class: 'btn-row', style: 'justify-content:space-between' },
-          h('button', { class: 'btn sm', onclick: () => { ta.value = def; useCustomChk.checked = false; toast('Reset ke default'); } }, 'Reset Default'),
+          h('button', { class: 'btn sm', onclick: () => { ta.value = def; useCustomChk.checked = false; toast('Dikembalikan ke bawaan'); } }, 'Kembalikan bawaan'),
           h('div', { class: 'btn-row' },
-            h('button', { class: 'btn', onclick: close }, 'Cancel'),
+            h('button', { class: 'btn', onclick: close }, 'Batal'),
             h('button', { class: 'btn primary', onclick: async () => {
               proj.settings.customPrompt = ta.value;
               proj.settings.useCustomPrompt = useCustomChk.checked;
@@ -424,7 +406,7 @@ export function openPromptModal(proj, lang, onSaved) {
               if (onSaved) onSaved();
               toast('Prompt disimpan');
               close();
-            } }, 'Save Prompt')
+            } }, 'Simpan prompt')
           )
         )
       )

@@ -1,0 +1,48 @@
+/* ui/base.css — reset, typography, focus and layout utilities on top of ui/tokens.css.
+   Not linked from index.html until the F2-C shell, so legacy screens keep their own base styles. */
+
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--v-bg); color: var(--v-text);
+  font: 400 var(--v-fs-14)/1.5 var(--v-font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4, p, figure, blockquote, dl, dd { margin: 0; }
+h1 { font-size: var(--v-fs-22); line-height: 1.3; font-weight: 650; }
+h2 { font-size: var(--v-fs-18); line-height: 1.35; font-weight: 650; }
+h3 { font-size: var(--v-fs-16); line-height: 1.4; font-weight: 600; }
+button, input, select, textarea { font: inherit; color: inherit; }
+img, svg { display: block; max-width: 100%; }
+a { color: var(--v-accent); }
+code, kbd, samp { font-family: var(--v-font-mono); font-size: var(--v-fs-12); }
+
+/* Japanese text: always marked lang="ja" by the UI; the font follows the script-font setting. */
+[lang="ja"] { font-family: var(--v-font-jp); font-size: var(--v-fs-jp); line-height: var(--v-lh-jp); }
+.v-script { font-family: var(--v-font-script); font-size: var(--v-fs-script); line-height: var(--v-lh-script); }
+.v-mono { font-family: var(--v-font-mono); }
+.v-muted { color: var(--v-muted); }
+
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--v-focus); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Layout utilities. */
+.v-stack { display: grid; gap: var(--v-gap); align-content: start; min-width: 0; }
+.v-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--v-s2); min-width: 0; }
+.v-spacer { flex: 1 1 auto; }
+.v-grow { flex: 1 1 auto; min-width: 0; }
+.v-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-card { background: var(--v-surface); border: 1px solid var(--v-line); border-radius: var(--v-radius-lg); padding: var(--v-pad); min-width: 0; }
+.v-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

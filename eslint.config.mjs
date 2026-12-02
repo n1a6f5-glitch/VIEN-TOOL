@@ -3,7 +3,8 @@ import globals from 'globals';
 const rules = { 'no-undef': 'error', 'no-unused-vars': 'warn' };
 
 export default [
-  { ignores: ['tests/ref/**', 'node_modules/**'] },
+  // vendor/ holds verbatim minified third-party files.
+  { ignores: ['tests/ref/**', 'node_modules/**', 'vendor/**'] },
   {
     // core/ must stay DOM-free, so it keeps an explicit allowlist instead of the browser preset.
     files: ['core/**/*.js'],
@@ -28,7 +29,7 @@ export default [
   },
   {
     // Playwright scripts: callbacks passed to page.evaluate run in the browser.
-    files: ['tests/smoke.mjs', 'tests/perf.mjs', 'tests/perf-idb.mjs', 'tests/deploy.mjs'],
+    files: ['tests/smoke.mjs', 'tests/perf.mjs', 'tests/perf-idb.mjs', 'tests/deploy.mjs', 'tests/ui-components.mjs', 'tests/shell.mjs', 'tests/home-settings.mjs', 'tests/responsive.mjs', 'tests/a11y.mjs', 'scripts/shots.mjs'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } }
   }
 ];

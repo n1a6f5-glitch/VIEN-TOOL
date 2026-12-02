@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Galeri komponen · VIEN (dev)</title>
+<!-- Dev-only page: not precached (gen-shell only takes .js/.css) and removed from the deployed site. -->
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="components.css">
+<style>
+  .g-wrap { max-width: 1100px; margin: 0 auto; padding: var(--v-pad); display: grid; gap: var(--v-gap); }
+  .g-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: end; gap: var(--v-s3); padding: var(--v-s3) var(--v-pad); background: var(--v-surface); border-bottom: 1px solid var(--v-line); }
+  .g-bar .v-field { width: 160px; }
+  .g-sec h2 { margin-bottom: var(--v-s3); }
+  .g-sec h2 code { font-size: var(--v-fs-14); color: var(--v-muted); font-weight: 400; }
+  .g-grid { display: grid; gap: var(--v-gap); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .g-row { padding: var(--v-row-pad) var(--v-pad); border-bottom: 1px solid var(--v-line); display: grid; gap: 2px; }
+  .g-row .v-mono { font-size: var(--v-fs-12); color: var(--v-muted); }
+  .g-type { display: grid; gap: var(--v-s3); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .g-sample { padding: var(--v-pad); border-radius: var(--v-radius-lg); border: 1px solid var(--v-line); display: grid; gap: var(--v-s2); }
+  .g-sample.dark-pin { background: #22201c; color: #ede6da; border-color: #3a362f; }
+  .g-sample.dark-pin .v-muted { color: #b2a897; }
+  .g-label { font-size: var(--v-fs-12); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module">
+import { html, render, useState, useEffect } from './components/preact.js';
+import {
+  Button, IconButton, Input, Textarea, Select, Tabs, TabPanel, Dialog, Sheet, ToastHost, Toast, showToast,
+  Progress, Busy, Spinner, Chip, TagChip, StatusBadge, EmptyState, Tree, VirtualList, STATUSES
+} from './components/index.js';
+
+const root = document.documentElement;
+const setAttr = (k, v) => (v ? root.setAttribute(k, v) : root.removeAttribute(k));
+
+const ITEMS = Array.from({ length: 40000 }, (_, i) => ({
+  id: i,
+  text: i % 5 === 0
+    ? `Baris ${i + 1}: Kalimat yang lebih panjang supaya tinggi barisnya berbeda dari baris lain dan membungkus ke dua atau tiga baris pada layar sempit, untuk menguji ukuran variabel.`
+    : `Baris ${i + 1}: Teks pendek.`
+}));
+
+const TREE = [
+  { id: 'scenario', label: 'scenario', children: [
+    { id: 'ch1', label: 'ch1', meta: '512 baris', children: [
+      { id: 'ch1_01', label: 'ch1_01_haru.ks', meta: '130/130', badge: html`<${StatusBadge} status="done" />` }
+    ] },
+    { id: 'ch2', label: 'ch2', meta: '618 baris', children: [
+      { id: 'ch2_03', label: 'ch2_03_okujou.ks', meta: '70/128', badge: html`<${StatusBadge} status="flag" />` },
+      { id: 'ch2_04', label: 'ch2_04_matsuri.ks', meta: '78/118', badge: html`<${StatusBadge} status="draft" />` }
+    ] }
+  ] },
+  { id: 'system', label: 'system.ks', meta: '12/40', badge: html`<${StatusBadge} status="todo" />` }
+];
+
+function Section({ name, title, children }) {
+  return html`<section class="v-card g-sec" data-component=${name} aria-labelledby=${`g-${name}`}>
+    <h2 id=${`g-${name}`}>${title} <code>${name}</code></h2>
+    ${children}
+  </section>`;
+}
+
+function App() {
+  const [theme, setTheme] = useState('');
+  const [density, setDensity] = useState('');
+  const [font, setFont] = useState('');
+  const [tab, setTab] = useState('editor');
+  const [dlg, setDlg] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [chip, setChip] = useState('todo');
+  const [expanded, setExpanded] = useState(new Set(['scenario', 'ch2']));
+  const [sel, setSel] = useState('ch2_03');
+  const [busyBtn, setBusyBtn] = useState(false);
+  const [tl, setTl] = useState('“Tahun ini… bisa lihat kembang api bareng?');
+  useEffect(() => setAttr('data-theme', theme), [theme]);
+  useEffect(() => setAttr('data-density', density), [density]);
+  useEffect(() => setAttr('data-script-font', font), [font]);
+  useEffect(() => { document.body.dataset.ready = '1'; }, []);
+  const toggle = (id, open) => setExpanded(s => { const n = new Set(s); open ? n.add(id) : n.delete(id); return n; });
+
+  return html`
+  <div class="g-bar" role="region" aria-label="Pengaturan galeri">
+    <strong style="align-self:center">Galeri komponen</strong>
+    <${Select} label="Tema" id="g-theme" data-testid="g-theme" value=${theme} onChange=${e => setTheme(e.target.value)}
+      options=${[{ value: '', label: 'Otomatis' }, { value: 'light', label: 'Terang' }, { value: 'dark', label: 'Gelap' }]} />
+    <${Select} label="Kepadatan" id="g-density" data-testid="g-density" value=${density} onChange=${e => setDensity(e.target.value)}
+      options=${[{ value: '', label: 'Nyaman' }, { value: 'compact', label: 'Padat' }]} />
+    <${Select} label="Font naskah" id="g-font" value=${font} onChange=${e => setFont(e.target.value)}
+      options=${[{ value: '', label: 'Serif' }, { value: 'sans', label: 'Sans' }]} />
+  </div>
+  <main class="g-wrap">
+    <${Section} name="Button" title="Tombol">
+      <div class="v-row">
+        <${Button} variant="primary" icon="done" data-testid="g-btn-primary">Selesai & lanjut</${Button}>
+        <${Button} icon="flag">Flag</${Button}>
+        <${Button} variant="ghost" icon="refresh">Periksa ulang</${Button}>
+        <${Button} variant="danger">Hapus proyek</${Button}>
+        <${Button} disabled>Nonaktif</${Button}>
+        <${Button} busy=${busyBtn} onClick=${() => { setBusyBtn(true); setTimeout(() => setBusyBtn(false), 1200); }}>Simpan</${Button}>
+      </div>
+    </${Section}>
+    <${Section} name="IconButton" title="Tombol ikon">
+      <div class="v-row">
+        <${IconButton} icon="log" label="Buka log" />
+        <${IconButton} icon="search" label="Palet perintah" />
+        <${IconButton} icon="close" label="Tutup" variant="ghost" />
+        <${IconButton} icon="refresh" label="Memuat" busy />
+      </div>
+    </${Section}>
+    <${Section} name="Field" title="Field, Input, Textarea">
+      <div class="g-grid">
+        <${Input} label="Nama proyek" data-testid="g-input" placeholder="mis. Natsu no Owari" hint="Tampil di header." />
+        <${Input} label="Lebar wrap" type="number" value="42" error="Harus antara 10 dan 200." />
+        <${Textarea} label="Terjemahan baris 0120" script data-testid="g-textarea" value=${tl} onInput=${e => setTl(e.target.value)} />
+      </div>
+    </${Section}>
+    <${Section} name="Select" title="Pilihan">
+      <div class="g-grid">
+        <${Select} label="Mode kutip" data-testid="g-select" value="curly"
+          options=${[{ value: 'keep', label: 'Pertahankan' }, { value: 'ascii', label: 'Lurus (ASCII)' }, { value: 'curly', label: 'Lengkung' }]} />
+      </div>
+    </${Section}>
+    <${Section} name="Tabs" title="Tab">
+      <${Tabs} label="Mode terjemah" idPrefix="g-tab" value=${tab} onChange=${setTab}
+        tabs=${[{ id: 'editor', label: 'Editor', icon: 'editor' }, { id: 'batch', label: 'Batch', icon: 'batch', count: 3 }, { id: 'kamus', label: 'Kamus', icon: 'book' }]} />
+      <${TabPanel} idPrefix="g-tab" value=${tab}><p>Isi panel <b>${tab}</b>.</p></${TabPanel}>
+    </${Section}>
+    <${Section} name="Dialog" title="Dialog">
+      <${Button} data-testid="g-open-dialog" onClick=${() => setDlg(true)}>Buka dialog</${Button}>
+      <${Dialog} open=${dlg} onClose=${() => setDlg(false)} title="Hapus 3 file?" data-testid="g-dialog"
+        actions=${html`<${Button} onClick=${() => setDlg(false)}>Batal</${Button}><${Button} variant="danger" onClick=${() => setDlg(false)}>Hapus</${Button}>`}>
+        <p>Snapshot dibuat dulu, jadi file bisa dipulihkan dari Pengaturan › Penyimpanan.</p>
+      </${Dialog}>
+    </${Section}>
+    <${Section} name="Sheet" title="Sheet">
+      <${Button} data-testid="g-open-sheet" onClick=${() => setSheet(true)}>Buka log (sheet)</${Button}>
+      <${Sheet} open=${sheet} onClose=${() => setSheet(false)} title="Log" data-testid="g-sheet">
+        <pre class="v-mono" style="white-space:pre-wrap;margin:0">${'[14:32:01] Impor selesai: 38 file\n[14:32:09] QC: 5 isu'}</pre>
+      </${Sheet}>
+    </${Section}>
+    <${Section} name="Toast" title="Toast">
+      <div class="v-stack">
+        <div class="v-row">
+          <${Button} onClick=${() => showToast('Tersimpan', { tone: 'ok' })}>Toast OK</${Button}>
+          <${Button} onClick=${() => showToast('Backup gagal: ruang penyimpanan penuh', { tone: 'error' })}>Toast galat</${Button}>
+        </div>
+        <${Toast} tone="info" message="Contoh statis: 12 file berubah sejak build terakhir." />
+        <${Toast} tone="warn" message="214 draft akan ikut dibangun." />
+      </div>
+    </${Section}>
+    <${Section} name="Progress" title="Progress dan Busy">
+      <div class="v-stack">
+        <${Progress} value=${87} label="Proyek 87% selesai" showLabel />
+        <${Progress} max=${1842} label="Status baris" segments=${[{ value: 1604, tone: 'done' }, { value: 214, tone: 'draft' }, { value: 6, tone: 'flag' }]} />
+        <${Progress} label="Memuat" thin />
+        <div class="v-row"><${Spinner} /><${Busy} inline label="Mengimpor file… 12/38" /></div>
+      </div>
+    </${Section}>
+    <${Section} name="Chip" title="Chip, TagChip, StatusBadge">
+      <div class="v-stack">
+        <div class="v-row" role="group" aria-label="Filter status">
+          ${STATUSES.map(s => html`<${Chip} icon=${s} pressed=${chip === s} count=${{ todo: 12, draft: 40, done: 70, flag: 6 }[s]} onClick=${() => setChip(s)}>${{ todo: 'Todo', draft: 'Draft', done: 'Selesai', flag: 'Flag' }[s]}</${Chip}>`)}
+        </div>
+        <div class="v-row">
+          <span>Pil:</span><${TagChip} tag="T1" /><${TagChip} tag="BR" />
+          <span>Sisipkan:</span><${TagChip} tag="T1" onInsert=${tg => showToast(`Sisip <${tg}>`)} /><${TagChip} tag="BR" onInsert=${tg => showToast(`Sisip <${tg}>`)} />
+        </div>
+        <div class="v-row">${STATUSES.map(s => html`<${StatusBadge} status=${s} />`)}</div>
+      </div>
+    </${Section}>
+    <${Section} name="EmptyState" title="Keadaan kosong">
+      <${EmptyState} icon="import" title="Belum ada file" body="Impor skrip, folder, ZIP, atau arsip untuk mulai menerjemah."
+        action=${html`<${Button} variant="primary" icon="import">Impor</${Button}>`} />
+    </${Section}>
+    <${Section} name="Tree" title="Pohon file">
+      <${Tree} label="File proyek" nodes=${TREE} expanded=${expanded} onToggle=${toggle} selected=${sel} onSelect=${id => setSel(id)} />
+    </${Section}>
+    <${Section} name="VirtualList" title="Daftar virtual (40.000 item)">
+      <${VirtualList} items=${ITEMS} itemKey=${it => it.id} estimate=${44} height="360px" label="Daftar uji" data-testid="g-vlist"
+        renderItem=${it => html`<div class="g-row"><span class="v-mono">${String(it.id).padStart(5, '0')}</span>${it.text}</div>`} />
+    </${Section}>
+    <${Section} name="Typography" title="Tipografi naskah">
+      <div class="g-type">
+        <div class="g-sample">
+          <span class="g-label v-muted">Serif (default) · JP Yu Mincho 15px</span>
+          <p lang="ja" style="font-family:var(--v-font-jp-serif)">「花火……今年も、一緒に見られるかな？」</p>
+          <p class="v-script" style="font-family:var(--v-font-serif)">“Tahun ini… bisa lihat kembang api bareng?”</p>
+        </div>
+        <div class="g-sample">
+          <span class="g-label v-muted">Sans · JP Yu Gothic 15px</span>
+          <p lang="ja" style="font-family:var(--v-font-jp-sans)">「花火……今年も、一緒に見られるかな？」</p>
+          <p class="v-script" style="font-family:var(--v-font-sans)">“Tahun ini… bisa lihat kembang api bareng?”</p>
+        </div>
+        <div class="g-sample dark-pin" data-testid="g-mincho-dark">
+          <span class="g-label v-muted">Cek keterbacaan: Mincho 15px di permukaan gelap</span>
+          <p lang="ja" style="font-family:var(--v-font-jp-serif)">「あ、湊くん。やっぱり来てくれたんだ」</p>
+          <p lang="ja" style="font-family:var(--v-font-jp-serif)">風が吹いて、遥の髪が夕日に揺れた。……ねえ、覚えてる？</p>
+        </div>
+      </div>
+    </${Section}>
+  </main>
+  <${ToastHost} />`;
+}
+
+render(html`<${App} />`, document.getElementById('root'));
+</script>
+</body>
+</html>
