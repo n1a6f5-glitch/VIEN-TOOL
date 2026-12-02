@@ -36,6 +36,24 @@ tbody td { border-bottom-color: var(--v-line); }
 /* Navigation belongs to the shell now; the old Translate sub-tab bar stays in the DOM, hidden. */
 .legacy-host .subtabs { display: none; }
 
+/* Old screens on small and touch screens, without rewriting their sheet. The screen never widens the
+   page: wide tables scroll inside their .tbl-wrap. Old modals are appended to <body>, outside
+   .legacy-host, so they get the same rules through .modal-bg. */
+.legacy-host { min-width: 0; max-width: 100%; }
+.legacy-host .tbl-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.modal-bg {
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.modal-card { max-width: min(580px, 100%); min-width: 0; }
+@media (pointer: coarse) {
+  :is(.legacy-host, .modal-bg) :is(.btn, .chip, .btn-link, .inp, input[type="text"], input[type="number"], select, .chk) {
+    min-height: var(--v-touch);
+  }
+  :is(.legacy-host, .modal-bg) :is(.chip, .btn-link) { display: inline-flex; align-items: center; }
+  :is(.legacy-host, .modal-bg) .btn.sm { padding-top: 0; padding-bottom: 0; }
+}
+
 /* Shell layout. */
 .v-app { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
 .v-app-col { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
@@ -86,6 +104,13 @@ tbody td { border-bottom-color: var(--v-line); }
   position: absolute; top: 4px; right: 6px; min-width: 18px; padding: 0 5px; border-radius: 999px;
   background: var(--v-accent); color: var(--v-on-accent); font-size: 11px; line-height: 18px; text-align: center;
 }
+/* 900–1199px: the rail keeps only its icons; the label stays in the DOM (visually hidden) as the
+   link's accessible name, and the title shows it on hover. */
+@media (min-width: 900px) and (max-width: 1199.98px) {
+  .v-rail { width: 68px; padding: var(--v-s2) var(--v-s1); }
+  .v-rail .v-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .v-rail .v-nav-badge { top: 2px; right: 2px; }
+}
 .v-more-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--v-s2); }
 .v-more-nav .v-nav-item { flex-direction: row; justify-content: flex-start; gap: var(--v-s2); padding: 0 var(--v-s3); font-size: var(--v-fs-14); border: 1px solid var(--v-line); }
 
@@ -104,13 +129,6 @@ tbody td { border-bottom-color: var(--v-line); }
   background: var(--v-ctx); color: var(--v-text); font: var(--v-fs-12)/1.5 var(--v-font-mono);
   white-space: pre-wrap; word-break: break-word;
 }
-/* 900–1199px: the rail keeps only its icons; the label stays in the DOM (visually hidden) as the
-   link's accessible name, and the title shows it on hover. */
-@media (min-width: 900px) and (max-width: 1199.98px) {
-  .v-rail { width: 68px; padding: var(--v-s2) var(--v-s1); }
-  .v-rail .v-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .v-rail .v-nav-badge { top: 2px; right: 2px; }
-}
 
 /* The single toast region keeps the old #toast look; it sits above the bottom nav on narrow screens. */
 #toast { display: flex; align-items: center; gap: var(--v-s2); max-width: calc(100vw - 32px); }
@@ -120,11 +138,15 @@ tbody td { border-bottom-color: var(--v-line); }
 .v-header { flex-wrap: nowrap; }
 .v-header-project, .v-pill { min-width: 0; flex: 0 1 auto; }
 .v-pill { overflow: hidden; text-overflow: ellipsis; }
+.v-pill-short { display: none; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .v-header > .v-btn, .v-log-btn { flex: none; }
 @media (max-width: 599.98px) {
   .v-header { gap: var(--v-s1); padding: 0 var(--v-s2); }
   .v-brand { display: none; }
   .v-header-project { max-width: none; }
+  .v-pill { flex: none; padding: 4px 8px; }
+  .v-pill-long { display: none; }
+  .v-pill-short { display: inline-flex; }
 }
 @media (max-width: 899.98px) {
   .v-main { padding: 12px; }
@@ -138,20 +160,21 @@ tbody td { border-bottom-color: var(--v-line); }
 .v-stat-label { color: var(--v-muted); font-size: var(--v-fs-12); }
 .v-stat-value { font-size: var(--v-fs-22); font-weight: 650; font-variant-numeric: tabular-nums; }
 .v-home-folders { display: grid; gap: var(--v-s3); }
-.v-pill-short { display: none; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .v-home-folder { display: grid; gap: var(--v-s1); }
 .v-home-folder-head {
   display: flex; align-items: center; gap: var(--v-s2); width: 100%; min-height: var(--v-touch); padding: 0 var(--v-s2);
   border: 0; border-radius: var(--v-radius); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-  .v-pill { flex: none; padding: 4px 8px; }
-  .v-pill-long { display: none; }
-  .v-pill-short { display: inline-flex; }
 .v-home-folder-head:hover { background: var(--v-surface-2); }
 .v-home-twisty { display: inline-flex; transform: rotate(-90deg); transition: transform var(--v-dur) var(--v-ease); }
 .v-home-twisty.v-open { transform: none; }
 .v-home-files { list-style: none; margin: 0; padding: 0 0 0 var(--v-s6); display: grid; gap: var(--v-s2); }
 .v-home-file { display: grid; gap: 4px; }
+/* File paths have no spaces to break at; let them wrap anywhere rather than widen the page. */
+.v-home-hint { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+/* An implicit grid column is as wide as its widest nowrap (ellipsis) name; pin the columns to the
+   available width so long folder and file names truncate instead. */
+.v-page.v-stack, .v-page .v-stack, .v-home-folders, .v-home-folder, .v-home-files, .v-home-file { grid-template-columns: minmax(0, 1fr); }
 
 /* Settings (#/pengaturan). */
 .v-saved { min-height: 1.4em; color: var(--v-done-text); font-weight: 600; font-size: var(--v-fs-14); }

@@ -146,7 +146,7 @@ export function Home() {
         label=${t('home.overall', { done: st.done || 0, total: st.total || 0 })} />
       <div class="v-row">
         <${Button} variant="primary" icon="editor" onClick=${resume} disabled=${!next} data-testid="home-continue">${t('home.continue')}</${Button}>
-        <span class="v-muted">${next ? t('home.continueHint', { name: next.path || next.name }) : t('home.allDone')}</span>
+        <span class="v-muted v-home-hint">${next ? t('home.continueHint', { name: next.path || next.name }) : t('home.allDone')}</span>
       </div>
     </div>
     <${QcSummary} />
