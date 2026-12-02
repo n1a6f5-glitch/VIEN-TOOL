@@ -1,6 +1,7 @@
 // ui/workspace-actions.js — workspace operations shared by the Workspace modal (ui/modal.js) and
 // Pengaturan > Proyek, so both behave the same.
 //   createWorkspace(name)          new project with the UI defaults; becomes the active one
+//   renameWorkspace(name)          renames the active project (blank names are ignored)
 //   backupWorkspace(pid)           downloads a backup of that project
 //   restoreWorkspace(file, done)   restores a backup as a new project and opens it
 //   deleteWorkspace(pid, done)     deletes a project and its safety snapshots
@@ -8,7 +9,7 @@
 import * as P from '../core/project.js';
 import * as W from '../core/services/workspace.js';
 import { toast, download, withBusy, logOut, lsSet } from './dom.js';
-import { ctx, render, markQcDirty, defaultProjectSettings } from './state.js';
+import { ctx, render, renderNav, markQcDirty, defaultProjectSettings } from './state.js';
 
 export async function createWorkspace(name) {
   const p = await P.createProject(ctx.store, String(name || '').trim() || 'Workspace', defaultProjectSettings());
@@ -16,6 +17,16 @@ export async function createWorkspace(name) {
   lsSet('vien.pid', p.id);
   markQcDirty();
   return p;
+}
+
+export async function renameWorkspace(name) {
+  const v = String(name || '').trim();
+  if (!ctx.proj || !v) return null;
+  ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
+  ctx.proj.name = v;
+  await ctx.store.put('projects', ctx.proj);
+  await renderNav();
+  return ctx.proj;
 }
 
 export function backupWorkspace(pid) {

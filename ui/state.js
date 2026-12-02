@@ -99,6 +99,9 @@ export async function ensureWorkspace(preferredId = null) {
 
 export async function refreshStats() {
   if (!ctx.store || !ctx.proj) return;
+  // Core's project cache can hold a newer record than ctx.proj (e.g. after an import); the counters
+  // shown in the header must be the ones core keeps.
+  ctx.proj = (await P.ensureMigrated(ctx.store, ctx.proj.id)) || ctx.proj;
   const files = await P.listFiles(ctx.store, ctx.proj.id);
   const s = ctx.proj.stats || { total: 0, done: 0 };
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;

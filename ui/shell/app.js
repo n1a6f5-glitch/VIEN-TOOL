@@ -13,7 +13,7 @@ import { dismissToast } from '../components/toast.js';
 import { Header, ProjectSheet } from './header.js';
 import { LogSheet } from './log-sheet.js';
 import { LegacyHost } from './legacy-host.js';
-import { SettingsPlaceholder } from './placeholder.js';
+import { Settings } from './settings.js';
 import { Home } from './home.js';
 import { t } from '../strings.js';
 
@@ -104,7 +104,7 @@ export function App() {
 
   let screen;
   if (route === 'beranda') screen = html`<${Home} />`;
-  else if (route === 'pengaturan') screen = html`<${SettingsPlaceholder} />`;
+  else if (route === 'pengaturan') screen = html`<${Settings} onOpenProjects=${() => setProjOpen(true)} />`;
   else screen = html`<${LegacyHost} key=${route} route=${route} />`;
 
   const moreActive = MORE.includes(route);

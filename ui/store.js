@@ -28,6 +28,7 @@ export const appStore = createStore({
   badges: {},                                      // route id → count shown on the nav item
   theme: 'auto',
   density: 'comfy',
+  scriptSize: 16,
   sw: { update: false },
   toasts: [],
   log: '',

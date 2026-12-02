@@ -69,6 +69,8 @@ await t('Beranda shows the same numbers as ctx.proj.stats', async () => {
     };
   });
   assert(res.ctxSame, 'ctx.proj.stats is stale');
+  const pill = await pg.locator(tid('progress-pill')).textContent();
+  assert(pill.includes(`/${res.want.total} baris`), 'header pill is stale: ' + pill);
   assert(JSON.stringify(res.want) === JSON.stringify(res.got), `shown ${JSON.stringify(res.got)} want ${JSON.stringify(res.want)}`);
   assert(res.want.draft !== '0' && res.want.pct !== '0%', 'fixture did not set draft/done: ' + JSON.stringify(res.want));
 });
@@ -126,6 +128,56 @@ await t('changing the target language in Pengaturan writes the active project on
   const after = await projectSettings();
   assert(after['Proyek Lain'].promptLang === 'id' && after['Proyek Lain'].qcPromptLang === 'id', 'other project changed: ' + JSON.stringify(after));
   assert(await pg.evaluate(async () => (await import('/ui/state.js')).S.lang) === next, 'S.lang does not follow the project');
+});
+
+await t('Pengaturan saves each change at once and says "Tersimpan"', async () => {
+  await go('pengaturan');
+  for (const sec of ['project', 'translate', 'wrap', 'import', 'display', 'storage', 'about']) {
+    assert(await pg.locator(tid(`settings-${sec}-section`)).count() === 1, sec + ' section missing');
+  }
+  await pg.selectOption(`select${tid('settings-wrap-sep')}`, 'custom');
+  await pg.waitForSelector(tid('settings-saved') + ':has-text("Tersimpan")');
+  await pg.fill(`input${tid('settings-wrap-sep-custom')}`, '[n]\\n');
+  await pg.locator(`input${tid('settings-wrap-sep-custom')}`).press('Tab');
+  await pg.fill(`input${tid('settings-batch-size')}`, '5');
+  await pg.locator(`input${tid('settings-batch-size')}`).press('Tab');
+  await pg.selectOption(`select${tid('settings-engine')}`, 'artemis');
+  await pg.waitForFunction(async () => {
+    const { ctx } = await import('/ui/state.js');
+    const s = (await ctx.store.get('projects', ctx.proj.id)).settings;
+    return s.wrapSep === 'custom' && s.wrapSepCustom === '[n]\\n' && s.batchSize === 10 && s.txtHint === 'artemis';
+  });
+  assert(await pg.evaluate(async () => (await import('/ui/state.js')).getEnginePrefs().txtHint) === 'artemis', 'getEnginePrefs');
+});
+
+await t('Pengaturan: rename shows in the header; theme, density and script size apply to the page', async () => {
+  await pg.fill(`input${tid('settings-name')}`, 'Novel Uji');
+  await pg.locator(`input${tid('settings-name')}`).press('Tab');
+  await pg.waitForFunction(() => document.querySelector('[data-testid="project-picker"]').textContent.includes('Novel Uji'));
+  await pg.selectOption(`select${tid('settings-theme')}`, 'dark');
+  await pg.selectOption(`select${tid('settings-density')}`, 'compact');
+  await pg.selectOption(`select${tid('settings-script-size')}`, '20');
+  const r = await pg.evaluate(() => ({
+    theme: document.documentElement.dataset.theme,
+    density: document.documentElement.dataset.density,
+    size: getComputedStyle(document.documentElement).getPropertyValue('--v-fs-script').trim(),
+    ls: [localStorage.getItem('vien.theme'), localStorage.getItem('vien.density'), localStorage.getItem('vien.scriptSize')]
+  }));
+  assert(r.theme === 'dark' && r.density === 'compact' && r.size === '20px', JSON.stringify(r));
+  await pg.reload();
+  await pg.waitForSelector(tid('settings-theme'));
+  assert(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'theme not restored after reload');
+  await pg.selectOption(`select${tid('settings-theme')}`, 'auto');
+  assert(await pg.evaluate(() => document.documentElement.hasAttribute('data-theme')) === false, 'auto keeps data-theme');
+});
+
+await t('Pengaturan: delete asks first and then opens the remaining project', async () => {
+  await go('pengaturan');
+  await pg.click(tid('settings-delete'));
+  await pg.waitForSelector(`${tid('settings-delete-dialog')}[open]`);
+  await pg.click(tid('settings-delete-confirm'));
+  await pg.waitForFunction(() => document.querySelector('[data-testid="project-picker"]').textContent.includes('Proyek Lain'));
+  assert(await pg.locator(tid('settings-delete')).isDisabled(), 'the only project can be deleted');
 });
 
 await t('no console/page errors', async () => {

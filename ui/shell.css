@@ -140,3 +140,10 @@ tbody td { border-bottom-color: var(--v-line); }
 .v-home-twisty.v-open { transform: none; }
 .v-home-files { list-style: none; margin: 0; padding: 0 0 0 var(--v-s6); display: grid; gap: var(--v-s2); }
 .v-home-file { display: grid; gap: 4px; }
+
+/* Settings (#/pengaturan). */
+.v-saved { min-height: 1.4em; color: var(--v-done-text); font-weight: 600; font-size: var(--v-fs-14); }
+.v-row-end { align-items: flex-end; }
+.v-check { display: inline-flex; align-items: center; gap: var(--v-s2); min-height: var(--v-touch); cursor: pointer; }
+.v-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--v-accent); }
+.v-script-sample { padding: var(--v-s3); border-radius: var(--v-radius); background: var(--v-surface-2); }

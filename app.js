@@ -10,6 +10,7 @@ import { ctx, ensureWorkspace, registerRoutes } from './ui/state.js';
 import { appStore } from './ui/store.js';
 import { initialRoute, navigate, parseHash } from './ui/router.js';
 import { initSwUpdates } from './ui/shell/sw-update.js';
+import { applyDisplayPrefs } from './ui/shell/display.js';
 import { App } from './ui/shell/app.js';
 import { renderExtract } from './ui/extract.js';
 import { renderTranslate } from './ui/batch.js';
@@ -22,6 +23,9 @@ registerRoutes({
   repack: renderRepack,
   archive: renderArchive
 });
+
+// Theme, density and script size apply before anything is drawn, so the page never flashes the default.
+applyDisplayPrefs();
 
 // The toast queue lives in the app store; the shell shows it in #toast.
 subscribeToasts(list => appStore.set({ toasts: list }));
