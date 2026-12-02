@@ -25,8 +25,8 @@ export function Header({ onOpenLog, onOpenProjects, onOpenPalette }) {
   return html`<header class="v-header">
     <span class="v-brand" aria-hidden="true">${t('app.name')}</span>
     <button type="button" class="v-header-project" data-testid="project-picker"
-      aria-label=${t('header.pickProject', { name })} aria-haspopup="dialog" onClick=${onOpenProjects}>
-      <span class="v-ellipsis">${name}</span>
+      aria-haspopup="dialog" onClick=${onOpenProjects}>
+      <span class="v-ellipsis">${name}</span><span class="v-sr-only">${t('header.pickProject')}</span>
       <${Icon} name="chevron" size="sm" />
     </button>
     <span class="v-spacer"></span>

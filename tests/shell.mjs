@@ -1,8 +1,8 @@
 // Browser checks for the app shell (ui/shell/): every hash route renders without console errors, the
 // browser Back button returns to the previous screen, the old vien.tool/vien.subtab keys migrate to a
-// route once, render() redraws only the old screen's container (header and nav nodes stay the same and
-// overlapping renders never double the screen), one toast region, and the legacy variables follow the
-// colour scheme. Run: node tests/shell.mjs (part of npm run smoke).
+// route once, render() redraws only the old screen's container (header and nav nodes stay the same, also
+// after saving a line in the old editor, and overlapping renders never double the screen), one toast
+// region, and the legacy variables follow the colour scheme. Run: node tests/shell.mjs (part of npm run smoke).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -101,6 +101,45 @@ for (const viewport of [{ width: 390, height: 800 }, { width: 1280, height: 800 
     assert(res.header && res.nav, 'shell nodes were recreated: ' + JSON.stringify(res));
     assert(res.fresh, 'render() should draw a fresh container');
     assert(res.containers === 1 && res.inputs === 1, 'screen doubled: ' + JSON.stringify(res));
+  });
+
+  await t(`${tag} saving a line in the old editor keeps rail/header/bottom nav nodes; the pill follows the store`, async () => {
+    await pg.evaluate(async () => {
+      const P = await import('/core/project.js');
+      const { ctx } = await import('/ui/state.js');
+      const bytes = new Uint8Array(await (await fetch('/tests/fixtures/sample.ks')).arrayBuffer());
+      await P.addFile(ctx.store, ctx.proj.id, 'sample.ks', bytes, { path: 'scenario/sample.ks' });
+      location.hash = '#/editor';
+    });
+    await pg.waitForSelector(tid('entry-card'));
+    // Keep the nodes on window so the check compares the very same objects after the save.
+    const pillBefore = await pg.evaluate(() => {
+      window.__shellNodes = {
+        header: document.querySelector('.v-header'),
+        nav: document.querySelector('.v-rail, .v-bottom-nav'),
+        pill: document.querySelector('[data-testid="progress-pill"]')
+      };
+      return window.__shellNodes.pill.textContent;
+    });
+    const card = pg.locator(tid('entry-card')).first();
+    await card.locator(tid('entry-tgt')).fill('Selamat pagi');
+    await card.locator(tid('entry-done')).click();
+    await pg.waitForFunction(b => document.querySelector('[data-testid="progress-pill"]').textContent !== b, pillBefore);
+    const res = await pg.evaluate(async () => {
+      const n = window.__shellNodes;
+      const { appStore } = await import('/ui/store.js');
+      return {
+        header: n.header === document.querySelector('.v-header'),
+        nav: n.nav === document.querySelector('.v-rail, .v-bottom-nav') && n.nav.isConnected,
+        navKind: n.nav.className,
+        pill: n.pill === document.querySelector('[data-testid="progress-pill"]'),
+        storeDone: appStore.get().stats.done,
+        pillText: n.pill.textContent
+      };
+    });
+    assert(res.header && res.nav && res.pill, 'shell nodes were recreated: ' + JSON.stringify(res));
+    assert(res.navKind.includes(viewport.width >= 900 ? 'v-rail' : 'v-bottom-nav'), 'nav kind: ' + res.navKind);
+    assert(res.storeDone === 1 && res.pillText.includes('1/'), 'pill not from store: ' + JSON.stringify(res));
   });
 
   await t(`${tag} exactly one toast region; old toast() shows there`, async () => {

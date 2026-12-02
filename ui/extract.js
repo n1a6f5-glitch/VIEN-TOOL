@@ -124,7 +124,7 @@ export async function renderExtract(v) {
   });
 
   const astLangSel = h('select', {
-    class: 'inp',
+    class: 'inp', 'aria-label': 'Bahasa AST saat impor',
     onchange: () => { S.astLang = astLangSel.value; lsSet('vien.astLang', S.astLang); }
   },
     h('option', { value: 'ja', selected: S.astLang === 'ja' }, 'AST: timpa ja'),
@@ -133,7 +133,7 @@ export async function renderExtract(v) {
   );
 
   const scnLangSel = h('select', {
-    class: 'inp',
+    class: 'inp', 'aria-label': 'Slot bahasa SCN saat impor',
     onchange: () => { S.scnLang = parseInt(scnLangSel.value, 10) || 0; lsSet('vien.scnLang', String(S.scnLang)); }
   },
     h('option', { value: '0', selected: S.scnLang === 0 }, 'SCN: Slot 0'),

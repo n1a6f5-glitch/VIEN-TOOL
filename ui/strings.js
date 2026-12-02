@@ -32,7 +32,7 @@ export const STRINGS = {
   'nav.more': 'Lainnya',
   'nav.moreTitle': 'Menu lainnya',
 
-  'header.pickProject': 'Ganti proyek (aktif: {name})',
+  'header.pickProject': ', ganti proyek',
   'header.noProject': 'Tanpa proyek',
   'header.progress': '{done}/{total} baris · {pct}%',
   'header.progressShort': '{pct}%',
