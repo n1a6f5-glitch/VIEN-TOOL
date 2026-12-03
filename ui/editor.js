@@ -1,7 +1,7 @@
 // ui/editor.js – Clean line editor with Choices / Status filters, Find & Replace, VN Box Preview, and QC Scanner.
 import * as P from '../core/project.js';
 import { h, toast, copyText, withBusy, logOut, lsSet } from './dom.js';
-import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, refreshStats } from './state.js';
+import { ctx, S, buildScopeSelect, resolveScopeFids, markDataChanged, markQcDirty, render, refreshStats } from './state.js';
 import { openFindReplaceModal } from './modal.js';
 
 const PAGE = 40;
@@ -67,7 +67,7 @@ export async function renderEditor(v) {
     class: 'btn sm',
     onclick: () => withBusy(fixTagsBtn, 'Memperbaiki…', async () => {
       const n = await P.fixAllTags(ctx.store, p.id, { fids: fids || undefined });
-      markQcDirty();
+      markDataChanged();
       logOut(`Tag <T#> diperbaiki otomatis di ${n} baris.`);
       toast(`Tag diperbaiki di ${n} baris`);
       await loadPage();

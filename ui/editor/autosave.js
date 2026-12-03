@@ -1,0 +1,189 @@
+// ui/editor/autosave.js — unsaved editor changes, kept per entry id so they outlive the row's DOM nodes.
+//   edit(entry, patch, { now })  patch: { tgt, tgtName, status }; saved after 700 ms, or at once with now
+//   draftOf(id)                  { patch, state: 'typing' | 'saving' | 'failed' } or null
+//   current(entry)               newest saved copy of an entry that the list loaded earlier
+//   subscribe(id, fn)            fn() after every change of that entry's draft or saved copy
+//   flushDrafts()                saves everything pending; null when there is nothing to wait for
+//   recoverDrafts()              run once at startup, before any screen is drawn
+// All writes go through one queue: two setTranslation calls at the same time would both start from the same
+// cached project record, and the later one would drop the earlier one's change to the counters.
+import * as P from '../../core/project.js';
+import { lsGet, lsSet, logOut, setBeforeBusy, toast } from '../dom.js';
+import { ctx, markQcDirty, refreshStats } from '../state.js';
+import { t } from '../strings.js';
+
+const DELAY = 700;
+const KEY = 'vien.editorDrafts';
+const drafts = new Map();
+const saved = new Map();
+const subs = new Map();
+let queue = Promise.resolve();
+
+function enqueue(fn) {
+  const run = queue.then(fn);
+  queue = run.catch(() => {});
+  return run;
+}
+
+const errText = err => (err && err.message ? err.message : String(err));
+const notify = id => { for (const fn of [...(subs.get(id) || [])]) fn(); };
+const isDirty = d => Object.keys(d.patch).length > 0;
+const textOf = e => ({ tgt: e.tgt || '', tgtName: e.tgtName || '' });
+const sameText = (a, b) => a.tgt === b.tgt && a.tgtName === b.tgtName;
+
+export function subscribe(id, fn) {
+  if (!subs.has(id)) subs.set(id, new Set());
+  subs.get(id).add(fn);
+  return () => {
+    const set = subs.get(id);
+    if (!set) return;
+    set.delete(fn);
+    if (!set.size) subs.delete(id);
+  };
+}
+
+export const current = entry => saved.get(entry.id) || entry;
+export const isSaved = id => saved.has(id) && !drafts.has(id);
+// Called just before rows are read again, so old copies cannot hide what a bulk action wrote.
+export const forgetSaved = () => saved.clear();
+
+export function draftOf(id) {
+  const d = drafts.get(id);
+  return d ? { state: d.state, patch: { ...d.sent, ...d.patch } } : null;
+}
+
+// ── Journal: IndexedDB writes may not finish while a tab closes; localStorage writes do ──
+function readJournal() {
+  try {
+    const v = JSON.parse(lsGet(KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch { return {}; }
+}
+
+function writeJournal(id, rec) {
+  const all = readJournal();
+  if (rec) all[id] = rec; else delete all[id];
+  lsSet(KEY, JSON.stringify(all));
+}
+
+const journal = d => writeJournal(d.id, { pid: d.pid, id: d.id, base: d.base, patch: { ...d.sent, ...d.patch }, ts: Date.now() });
+
+async function readEntry(pid, id) {
+  const { rows } = await P.getEntryWindow(ctx.store, pid, { ids: [id], count: 1, context: 0 });
+  return rows[0] && rows[0].entry;
+}
+
+// ── Saving ──
+export function edit(entry, patch, { now = false } = {}) {
+  let d = drafts.get(entry.id);
+  if (!d) {
+    d = { id: entry.id, pid: entry.pid, base: textOf(current(entry)), patch: {}, sent: null, state: 'typing', timer: 0 };
+    drafts.set(d.id, d);
+  }
+  Object.assign(d.patch, patch);
+  d.state = 'typing';
+  journal(d);
+  clearTimeout(d.timer);
+  if (now) save(d.id); else d.timer = setTimeout(() => save(d.id), DELAY);
+  notify(d.id);
+}
+
+export function save(id, { auto = false } = {}) {
+  return enqueue(async () => {
+    const d = drafts.get(id);
+    if (!d || !isDirty(d)) return;
+    // A failed draft may be older than a bulk action that ran since; only the user may overwrite that.
+    if (auto && d.state === 'failed') {
+      const cur = await readEntry(d.pid, id).catch(() => null);
+      if (!cur || !sameText(textOf(cur), d.base)) return;
+    }
+    clearTimeout(d.timer);
+    d.sent = d.patch;
+    d.patch = {};
+    d.state = 'saving';
+    notify(id);
+    let e;
+    try {
+      e = await P.setTranslation(ctx.store, id, d.sent);
+    } catch (err) {
+      d.patch = { ...d.sent, ...d.patch };
+      d.sent = null;
+      d.state = 'failed';
+      logOut(`[ERR] ${t('editor.saveFailed')}: ${errText(err)}`);
+      notify(id);
+      return;
+    }
+    d.sent = null;
+    d.base = textOf(e);
+    saved.set(id, e);
+    if (isDirty(d)) {
+      d.state = 'typing';
+      journal(d);
+    } else {
+      drafts.delete(id);
+      writeJournal(id, null);
+    }
+    markQcDirty();
+    notify(id);
+    await refreshStats().catch(err => logOut(`[ERR] ${errText(err)}`));
+  });
+}
+
+export function flushDrafts() {
+  if (!drafts.size) return null;
+  for (const id of drafts.keys()) save(id, { auto: true });
+  return queue;
+}
+
+// ── Startup ──
+async function recoverOne(d) {
+  const cur = await readEntry(d.pid, d.id);
+  const now = cur && textOf(cur);
+  const patch = d.patch || {};
+  const want = { ...d.base, ...patch };
+  const changesText = !sameText(textOf(want), d.base);
+  // The save did finish; only its journal entry was left behind.
+  if (cur && changesText && sameText(now, { tgt: P.fixTagSpacing(want.tgt), tgtName: want.tgtName || '' })) return false;
+  if (cur && sameText(now, d.base)) {
+    await P.setTranslation(ctx.store, d.id, patch);
+    return true;
+  }
+  if (changesText) {
+    logOut('[ERR] ' + t('editor.draftConflict', { row: cur ? '#' + cur.gid : '-', text: [patch.tgtName, patch.tgt].filter(Boolean).join(' | ') }));
+  }
+  return false;
+}
+
+export async function recoverDrafts() {
+  const list = Object.entries(readJournal());
+  if (!list.length) return 0;
+  const alive = new Set((await P.listProjects(ctx.store)).map(p => p.id));
+  let n = 0;
+  for (const [id, d] of list) {
+    if (d && alive.has(d.pid) && d.base) {
+      try {
+        if (await enqueue(() => recoverOne(d))) n++;
+      } catch (err) {
+        // Kept in the journal, so the next start tries again.
+        logOut(`[ERR] ${t('editor.saveFailed')}: ${errText(err)}`);
+        continue;
+      }
+    }
+    writeJournal(id, null);
+  }
+  if (n) {
+    markQcDirty();
+    await refreshStats();
+    toast(t('editor.recovered', { n }));
+  }
+  return n;
+}
+
+export function initAutosave() {
+  setBeforeBusy(flushDrafts);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushDrafts(); });
+  window.addEventListener('pagehide', flushDrafts);
+  window.addEventListener('beforeunload', e => {
+    if ([...drafts.values()].some(d => d.state === 'failed')) e.preventDefault();
+  });
+}

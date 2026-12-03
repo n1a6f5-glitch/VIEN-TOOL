@@ -18,7 +18,7 @@ function parseGlossaryText(txt) {
 }
 import { fetchVndb, fetchVndbByUrl } from '../core/vndb.js';
 import { h, toast, toastError, copyText, withBusy, logOut, lsSet } from './dom.js';
-import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, refreshStats } from './state.js';
+import { ctx, S, buildScopeSelect, resolveScopeFids, markDataChanged, render, refreshStats } from './state.js';
 import { renderEditor } from './editor.js';
 import { openPromptModal } from './modal.js';
 
@@ -108,7 +108,7 @@ export async function renderTranslate(v) {
         await P.setGlossary(ctx.store, p.id, sorted);
         ctx.proj.glossary = sorted;
         const count = files.length ? await P.reapplyGlossary(ctx.store, p.id) : 0;
-        markQcDirty();
+        markDataChanged();
         logOut(`Glosarium disimpan (${Object.keys(sorted).length} entri, diterapkan ke ${count} baris kosong).`);
         toast(`${Object.keys(sorted).length} entri disimpan`);
         await render();
@@ -200,7 +200,7 @@ export async function renderTranslate(v) {
     onclick: async () => {
       await withBusy(undoBtn, 'Mengurungkan…', async () => {
         const n = await P.undoApply(ctx.store, p.id);
-        markQcDirty();
+        markDataChanged();
         ctx.proj = await P.ensureMigrated(ctx.store, p.id);
         logOut(`Urungkan: ${n} baris dikembalikan.`);
         toast(`${n} baris dikembalikan`);
@@ -221,7 +221,7 @@ export async function renderTranslate(v) {
     if (!trimmed) return toast('Tempel hasil terjemahan dulu');
     await withBusy(btn, 'Menerapkan…', async () => {
       const r = await P.applyBatch(ctx.store, p.id, trimmed);
-      markQcDirty();
+      markDataChanged();
       ctx.proj = await P.ensureMigrated(ctx.store, p.id);
       await refreshUndo();
       if (r.applied) inBox.value = '';

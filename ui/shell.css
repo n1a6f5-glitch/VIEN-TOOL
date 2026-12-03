@@ -190,3 +190,32 @@ tbody td { border-bottom-color: var(--v-line); }
   border-radius: var(--v-radius); cursor: pointer;
 }
 .v-palette-item[aria-selected="true"] { background: var(--v-accent-soft); color: var(--v-text); box-shadow: inset 3px 0 0 var(--v-accent); }
+
+/* Editor (ui/editor/). */
+.v-editor { display: flex; flex-direction: column; gap: var(--v-s3); height: 100%; max-width: 1280px; margin: 0 auto; }
+.v-editor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--v-s2); flex: none; }
+.v-editor-bar form { display: flex; gap: var(--v-s2); }
+.v-editor-gid { width: 9rem; }
+.v-editor .v-vlist { flex: 1 1 0; min-height: 0; }
+.v-entry { display: grid; grid-template-columns: minmax(0, 1fr); border-bottom: 1px solid var(--v-line); border-left: 4px solid transparent; min-height: 150px; }
+.v-entry-done { border-left-color: var(--v-done-bar); }
+.v-entry-draft { border-left-color: var(--v-draft-bar); }
+.v-entry-flag { border-left-color: var(--v-flag-bar); }
+.v-entry-main, .v-entry-ctx { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--v-s3); padding: var(--v-row-pad); }
+.v-entry-ctx { background: var(--v-ctx); color: var(--v-ctx-text); padding-top: var(--v-s1); padding-bottom: var(--v-s1); }
+.v-entry-col { display: flex; flex-direction: column; gap: var(--v-s2); min-width: 0; }
+.v-entry-src, .v-entry-ctx > span { overflow-wrap: anywhere; white-space: pre-wrap; }
+.v-entry-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--v-s2); }
+.v-entry-gid { font: var(--v-fs-12) var(--v-font-mono); }
+.v-entry-name { font-weight: 600; }
+.v-entry-tl { min-height: 64px; resize: none; overflow: hidden; field-sizing: content; }
+.v-entry-speaker { width: 10rem; flex: 0 1 auto; }
+/* The native select lies invisibly over the badge, so it keeps its keyboard and touch behaviour. */
+.v-entry-status { position: relative; display: inline-flex; align-items: center; gap: var(--v-s1); min-height: var(--v-touch); border-radius: var(--v-radius); }
+.v-entry-status select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.v-entry-status:focus-within { outline: 2px solid var(--v-focus); outline-offset: 2px; }
+.v-entry-save { display: inline-flex; align-items: center; gap: var(--v-s1); flex: 1 1 8rem; min-width: 8rem; font-size: var(--v-fs-12); }
+.v-entry-failed { color: var(--v-flag-text); font-weight: 600; }
+@media (max-width: 899.98px) {
+  .v-entry-main, .v-entry-ctx { grid-template-columns: minmax(0, 1fr); }
+}

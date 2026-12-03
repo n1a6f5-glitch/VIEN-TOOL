@@ -5,7 +5,7 @@ import { ARCHIVE_HANDLERS } from '../core/archives/index.js';
 import { formatLog } from '../core/log.js';
 import { formatSnapshotTime } from '../core/snapshot.js';
 import { h, toast, toastError, copyText, withBusy, logOut } from './dom.js';
-import { ctx, render, markQcDirty } from './state.js';
+import { ctx, render, markDataChanged, markQcDirty } from './state.js';
 import { createWorkspace, backupWorkspace, restoreWorkspace, deleteWorkspace } from './workspace-actions.js';
 
 export function confirmModal({ title = 'Konfirmasi', message = '', confirmLabel = 'Lanjutkan', danger = false } = {}) {
@@ -155,7 +155,7 @@ function snapshotList(close) {
           const pid = await mgr.restoreSnapshot(ctx.store, proj.id, s.name);
           ctx.proj = await P.ensureMigrated(ctx.store, pid);
           localStorage.setItem('vien.pid', pid);
-          markQcDirty();
+          markDataChanged();
           toast(`Dipulihkan sebagai "${ctx.proj.name}"`);
           close();
           await render();
@@ -306,10 +306,12 @@ export function openFindReplaceModal(files) {
     if (busy) return;
     busy = true; undoBtn.disabled = true;
     try {
-      const n = await P.undoApply(ctx.store, ctx.proj.id);
-      if (n) { changed = true; markQcDirty(); }
-      ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      result.textContent = `Dikembalikan ${n} baris.`;
+      await withBusy(undoBtn, 'Mengurungkan…', async () => {
+        const n = await P.undoApply(ctx.store, ctx.proj.id);
+        if (n) { changed = true; markDataChanged(); }
+        ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
+        result.textContent = `Dikembalikan ${n} baris.`;
+      });
       await preview();
     } catch (err) { toastError('Urungkan gagal', err); } finally { busy = false; await refreshUndo(); }
   } }, 'Urungkan');
@@ -330,10 +332,12 @@ export function openFindReplaceModal(files) {
     if (!P.buildFindRegex(opts.findText, opts)) return toast('Pola tidak valid');
     busy = true; replaceBtn.disabled = true;
     try {
-      const r = await P.replaceInTranslations(ctx.store, ctx.proj.id, opts);
-      if (r.replacedEntries) { changed = true; markQcDirty(); }
-      ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      result.textContent = `Diganti ${r.occurrences} kemunculan di ${r.replacedEntries} baris.`;
+      await withBusy(replaceBtn, 'Mengganti…', async () => {
+        const r = await P.replaceInTranslations(ctx.store, ctx.proj.id, opts);
+        if (r.replacedEntries) { changed = true; markDataChanged(); }
+        ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
+        result.textContent = `Diganti ${r.occurrences} kemunculan di ${r.replacedEntries} baris.`;
+      });
       await preview();
     } catch (err) { toastError('Ganti gagal', err); } finally { busy = false; replaceBtn.disabled = false; await refreshUndo(); }
   } }, 'Ganti semua');

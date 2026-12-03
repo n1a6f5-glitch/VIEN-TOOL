@@ -12,6 +12,7 @@ import { initialRoute, navigate, parseHash } from './ui/router.js';
 import { initSwUpdates } from './ui/shell/sw-update.js';
 import { applyDisplayPrefs } from './ui/shell/display.js';
 import { App } from './ui/shell/app.js';
+import { initAutosave, recoverDrafts } from './ui/editor/autosave.js';
 import { renderExtract } from './ui/extract.js';
 import { renderTranslate } from './ui/batch.js';
 import { renderRepack } from './ui/repack.js';
@@ -59,6 +60,9 @@ function dbBanner(text) {
 
   await ensureWorkspace();
   logOut(`VIEN v${VERSION} siap.`);
+  initAutosave();
+  // Before anything is drawn, so no screen shows the text without it. The journal is kept on failure.
+  await recoverDrafts().catch(err => logOut(`[ERR] ${err && err.message ? err.message : String(err)}`));
   if (!parseHash(location.hash)) {
     const hasFiles = (await listFiles(ctx.store, ctx.proj.id)).length > 0;
     navigate(initialRoute(location.hash, { get: lsGet, set: lsSet }, { hasFiles }), { replace: true });

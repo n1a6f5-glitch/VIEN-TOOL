@@ -50,6 +50,12 @@ export const TOOLS = [
 let routes = {};
 export function registerRoutes(map) { routes = map; }
 export function markQcDirty() { ctx.qcRev++; ctx.qcCache = null; }
+// For bulk actions (Fix Tags, Replace all, Apply batch, Restore, their undo): the open editor list also reloads.
+// Saving a single row only calls markQcDirty.
+export function markDataChanged() {
+  markQcDirty();
+  appStore.set(s => ({ dataRev: s.dataRev + 1 }));
+}
 
 export function getEnginePrefs() {
   return { txtHint: txtHintOf(ctx.proj && ctx.proj.settings) };

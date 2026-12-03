@@ -55,6 +55,8 @@ const SHELL = [
   './ui/components/virtual-list.js',
   './ui/dom.js',
   './ui/editor.js',
+  './ui/editor/EntryRow.js',
+  './ui/editor/autosave.js',
   './ui/extract.js',
   './ui/modal.js',
   './ui/prefs.js',

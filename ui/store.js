@@ -25,6 +25,7 @@ export function createStore(initial = {}) {
 export const appStore = createStore({
   project: null,                                   // { id, name } of the active workspace
   stats: { files: 0, total: 0, done: 0, todo: 0, draft: 0, flag: 0, pct: 0 },
+  dataRev: 0,                                      // bumped when a bulk action rewrote entries (markDataChanged)
   badges: {},                                      // route id → count shown on the nav item
   theme: 'auto',
   density: 'comfy',

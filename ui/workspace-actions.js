@@ -9,7 +9,7 @@
 import * as P from '../core/project.js';
 import * as W from '../core/services/workspace.js';
 import { toast, download, withBusy, logOut, lsSet } from './dom.js';
-import { ctx, render, refreshStats, markQcDirty, defaultProjectSettings } from './state.js';
+import { ctx, render, refreshStats, markDataChanged, markQcDirty, defaultProjectSettings } from './state.js';
 
 export async function createWorkspace(name) {
   const p = await P.createProject(ctx.store, String(name || '').trim() || 'Proyek', defaultProjectSettings());
@@ -41,6 +41,7 @@ export function restoreWorkspace(file, done) {
   return withBusy('Memulihkan backup…', async progress => {
     const res = await W.restoreProject(ctx.store, file, { onProgress: progress });
     ctx.proj = await P.ensureMigrated(ctx.store, res.project.id);
+    markDataChanged();
     toast(`Dipulihkan "${res.project.name}" (${res.entries} baris)`);
     if (done) done();
     await render();
