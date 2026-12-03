@@ -14,6 +14,7 @@
 // aborts the whole batch and rejects with the original error.
 const DB_VERSION = 3;
 const DELETE_CHUNK = 2000;
+const SCAN_CHUNK = 2000;
 const TABLES = {
   projects: [],
   files: ['pid'],
@@ -67,7 +68,7 @@ function buildSearchHaystack(e) {
   ).toLowerCase();
 }
 
-function matchEntryFilter(e, { fid, fidSet, status, qLow, gidFrom, onlyChoices }) {
+export function matchEntryFilter(e, { fid, fidSet, status, qLow, gidFrom, onlyChoices }) {
   if (fid && e.fid !== fid) return false;
   if (fidSet && !fidSet.has(e.fid)) return false;
   if (status && e.status !== status) return false;
@@ -80,12 +81,38 @@ function matchEntryFilter(e, { fid, fidSet, status, qLow, gidFrom, onlyChoices }
   return true;
 }
 
+// Shared scanEntries loop. readPage(fromGid, limit) returns rows with gid >= fromGid in (gid, id) order.
+// Each page is its own read: an IndexedDB transaction commits during the pause between chunks, so one cursor
+// cannot span the scan. Rows already delivered at the boundary gid are excluded by id rather than by position,
+// so duplicate gids or a row deleted during the pause never make the scan skip or repeat another row.
+async function scanPages(readPage, pid, { fid, fids, status, gidFrom = 0 } = {}, onChunk, { chunk = SCAN_CHUNK } = {}) {
+  if (!(chunk > 0)) throw new RangeError('scanEntries: chunk must be positive');
+  const fidSet = fids && fids.length ? new Set(fids) : null;
+  let from = gidFrom || 0, seen = new Set();
+  while (true) {
+    const want = chunk + seen.size;
+    const raw = await readPage(from, want);
+    const fresh = raw.filter(e => !seen.has(e.id));
+    const rows = fresh.slice(0, chunk);
+    if (!rows.length) return;
+    const last = rows[rows.length - 1].gid;
+    if (last !== from) { from = last; seen = new Set(); }
+    for (let i = rows.length - 1; i >= 0 && rows[i].gid === last; i--) seen.add(rows[i].id);
+    // A chunk can be empty after filtering; it is still reported so the caller can cancel or show progress.
+    const matched = rows.filter(e => e.pid === pid && matchEntryFilter(e, { fid, fidSet, status, gidFrom }));
+    if (await onChunk(matched) === false) return;
+    if (raw.length < want && fresh.length <= chunk) return;
+    await new Promise(r => setTimeout(r, 0));
+  }
+}
+
 export function createMemoryStore() {
   const t = Object.fromEntries(Object.keys(TABLES).map(tb => [tb, new Map()]));
   const clone = v => (v === undefined ? v : structuredClone(v));
   return {
     kind: 'memory',
     async get(table, id) { return clone(t[table].get(id)); },
+    async getMany(table, ids) { return ids.map(id => clone(t[table].get(id))); },
     async put(table, rec) { t[table].set(rec.id, clone(rec)); return rec.id; },
     async putMany(table, recs) { for (const r of recs) t[table].set(r.id, clone(r)); },
     async delete(table, id) { t[table].delete(id); },
@@ -118,6 +145,13 @@ export function createMemoryStore() {
       }
       for (const tb of tables) t[tb] = work[tb];
       return out;
+    },
+    scanEntries(pid, filter, onChunk, opts) {
+      const { fid, status } = filter || {};
+      return scanPages(async (from, limit) => [...t.entries.values()]
+        .filter(e => e.gid >= from && (fid ? e.fid === fid : e.pid === pid && (!status || e.status === status)))
+        .sort((a, b) => a.gid - b.gid || (a.id < b.id ? -1 : 1))
+        .slice(0, limit).map(clone), pid, filter, onChunk, opts);
     },
     async queryEntries(pid, opts = {}) {
       const { fid, fids, status, q, onlyChoices = false, gidFrom = 0, offset = 0, limit = 0, knownTotal } = opts;
@@ -180,6 +214,7 @@ export function createIdbStore(name = 'vien-tool', opts = {}) {
   return {
     kind: 'indexeddb',
     get: (tb, id) => run([tb], 'readonly', tx => rq(tx.objectStore(tb).get(id))),
+    getMany: (tb, ids) => run([tb], 'readonly', tx => { const os = tx.objectStore(tb); return Promise.all(ids.map(id => rq(os.get(id)))); }),
     put: (tb, rec) => run([tb], 'readwrite', tx => rq(tx.objectStore(tb).put(rec))),
     putMany: (tb, recs) => run([tb], 'readwrite', tx => { const os = tx.objectStore(tb); recs.forEach(r => os.put(r)); }),
     delete: (tb, id) => run([tb], 'readwrite', tx => rq(tx.objectStore(tb).delete(id))),
@@ -258,6 +293,12 @@ export function createIdbStore(name = 'vien-tool', opts = {}) {
         };
         step(0);
       });
+    },
+    scanEntries: (pid, filter, onChunk, opts) => {
+      const { fid, status } = filter || {};
+      const [index, prefix] = fid ? ['fid_gid', [fid]] : status ? ['pid_status_gid', [pid, status]] : ['pid_gid', [pid]];
+      return scanPages((from, limit) => run(['entries'], 'readonly', tx => rq(tx.objectStore('entries').index(index)
+        .getAll(IDBKeyRange.bound([...prefix, from], [...prefix, Number.MAX_SAFE_INTEGER]), limit))), pid, filter, onChunk, opts);
     },
     queryEntries: (pid, opts = {}) => run(['entries'], 'readonly', tx => new Promise((res, rej) => {
       const { fid, fids, status, q, onlyChoices = false, gidFrom = 0, offset = 0, limit = 0, knownTotal } = opts;

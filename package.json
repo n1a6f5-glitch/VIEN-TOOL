@@ -12,7 +12,7 @@
     "perf:ui": "node tests/perf.mjs",
     "gen:shell": "node scripts/gen-shell.mjs",
     "shots": "node scripts/shots.mjs",
-    "test": "node tests/ui-contract.mjs && node tests/ui-strings.mjs && node tests/ui-store.mjs && node tests/golden.mjs && node tests/ks-ref.mjs && node tests/artemis-ref.mjs && node tests/psb-ref.mjs && node tests/store.mjs && node tests/migrate.mjs && node tests/db-upgrade.mjs && node tests/match.mjs && node tests/project.mjs && node tests/workspace.mjs && node tests/backup.mjs && node tests/snapshot.mjs && node tests/sw-shell.mjs && node tests/zip.mjs && node tests/archive.mjs"
+    "test": "node tests/ui-contract.mjs && node tests/ui-strings.mjs && node tests/ui-store.mjs && node tests/golden.mjs && node tests/ks-ref.mjs && node tests/artemis-ref.mjs && node tests/psb-ref.mjs && node tests/store.mjs && node tests/search.mjs && node tests/migrate.mjs && node tests/db-upgrade.mjs && node tests/match.mjs && node tests/project.mjs && node tests/workspace.mjs && node tests/backup.mjs && node tests/snapshot.mjs && node tests/sw-shell.mjs && node tests/zip.mjs && node tests/archive.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
