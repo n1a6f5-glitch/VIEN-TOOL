@@ -5,6 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { waitAsync } from './wait.mjs';
 
 const root = path.resolve('.');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -119,7 +120,7 @@ await t('changing the target language in Pengaturan writes the active project on
   const active = Object.keys(before).find(k => before[k].active);
   const next = before[active].promptLang === 'en' ? 'id' : 'en';
   await pg.selectOption(`select${tid('settings-lang')}`, next);
-  await pg.waitForFunction(async n => {
+  await waitAsync(pg, async n => {
     const { ctx } = await import('/ui/state.js');
     const P = await import('/core/project.js');
     const rec = await ctx.store.get('projects', ctx.proj.id);
@@ -142,7 +143,7 @@ await t('Pengaturan saves each change at once and says "Tersimpan"', async () =>
   await pg.fill(`input${tid('settings-batch-size')}`, '5');
   await pg.locator(`input${tid('settings-batch-size')}`).press('Tab');
   await pg.selectOption(`select${tid('settings-engine')}`, 'artemis');
-  await pg.waitForFunction(async () => {
+  await waitAsync(pg, async () => {
     const { ctx } = await import('/ui/state.js');
     const s = (await ctx.store.get('projects', ctx.proj.id)).settings;
     return s.wrapSep === 'custom' && s.wrapSepCustom === '[n]\\n' && s.batchSize === 10 && s.txtHint === 'artemis';

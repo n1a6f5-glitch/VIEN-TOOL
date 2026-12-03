@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { waitAsync } from './wait.mjs';
 
 const root = path.resolve('.');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -167,7 +168,7 @@ await t('recovery: database unchanged → draft applied with a toast', async () 
 await t('recovery: database changed since → database kept, draft text in the Log', async () => {
   await leaveDraft(6, { tgt: 'Draf usang' }, { tgt: 'teks lama' });
   await reload();
-  await pg.waitForFunction(async () => (await import('/ui/store.js')).appStore.get().log.includes('Draf usang'));
+  await waitAsync(pg, async () => (await import('/ui/store.js')).appStore.get().log.includes('Draf usang'));
   assert((await entryOf(6)).tgt === 'Dipulihkan', 'database overwritten');
   assert(await journal() === '{}', 'journal kept');
 });
@@ -192,7 +193,7 @@ await t('lost drafts: a conflict and a missing row stay listed after reloads; co
   assert(JSON.stringify(await lostTexts()) === JSON.stringify(['Baris hilang', 'Draf usang']), JSON.stringify(await lostTexts()));
   assert((await pg.locator(tid('lost-draft')).first().textContent()).includes('#77'), 'row number missing');
   await pg.locator(tid('lost-copy')).first().click();
-  await pg.waitForFunction(async () => await navigator.clipboard.readText() === 'Baris hilang');
+  await waitAsync(pg, async () => await navigator.clipboard.readText() === 'Baris hilang');
   await pg.locator(tid('lost-delete')).first().click();
   assert(JSON.stringify(await lostTexts()) === '["Draf usang"]', 'delete removed the wrong item');
   await closeLog();
@@ -255,16 +256,11 @@ await t('context is the neighbouring script lines, under a filter and across gid
 const count = () => pg.textContent(tid('editor-count'));
 const countIs = txt => pg.waitForFunction(x => document.querySelector('[data-testid="editor-count"]').textContent === x, txt);
 const search = async (q, txt) => { await pg.fill(tid('editor-search'), q); await countIs(txt); };
-// waitForFunction does not wait for an async predicate, so the loop runs in the page.
-const indexReady = () => pg.evaluate(async () => {
+const indexReady = () => waitAsync(pg, async () => {
   const { currentIndex } = await import('/ui/editor/search-cache.js');
   const { ctx } = await import('/ui/state.js');
-  const end = Date.now() + 20000;
-  while (!currentIndex(ctx.proj.id)) {
-    if (Date.now() > end) throw new Error('no search index');
-    await new Promise(r => setTimeout(r, 20));
-  }
-});
+  return !!currentIndex(ctx.proj.id);
+}, null, { timeout: 20000 });
 
 await t('file tree, status chips and search narrow the list; counters follow a save', async () => {
   await openEditor();
