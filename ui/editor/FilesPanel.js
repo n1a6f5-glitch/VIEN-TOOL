@@ -1,8 +1,8 @@
-// ui/editor/FilesPanel.js — file and folder tree that sets the editor's scope (S.fid / S.folder).
-//   FilesPanel props: pid, onPick({ fid, folder }) after a choice. It updates itself when counters change.
+// ui/editor/FilesPanel.js — file and folder tree for choosing a scope; by default the editor's (S.fid / S.folder).
+//   FilesPanel props: pid, scope { fid, folder }, onPick({ fid, folder }) after a choice. It updates itself when counters change.
 //   useFiles(pid)           files with their counters, kept up to date
 //   scopeStats(files)       summed { total, todo, draft, done, flag } of the files in the current scope
-//   scopeLabel(files)       short name of the current scope
+//   scopeLabel(files, scope)  short name of the scope
 import { html, useEffect, useMemo, useState } from '../components/preact.js';
 import { Tree } from '../components/index.js';
 import * as P from '../../core/project.js';
@@ -32,9 +32,9 @@ export function scopeStats(files) {
   return sum(fids ? files.filter(f => fids.includes(f.id)) : files);
 }
 
-export function scopeLabel(files) {
-  const f = S.fid && files.find(x => x.id === S.fid);
-  return f ? P.baseName(pathOf(f)) : S.folder ? P.baseName(S.folder) + '/' : t('files.all');
+export function scopeLabel(files, { fid, folder } = S) {
+  const f = fid && files.find(x => x.id === fid);
+  return f ? P.baseName(pathOf(f)) : folder ? P.baseName(folder) + '/' : t('files.all');
 }
 
 function Bar({ stats }) {
@@ -67,11 +67,11 @@ function buildNodes(files) {
   return [node('all', t('files.all'), sum(files), { icon: 'folder' }), ...render(root)];
 }
 
-export function FilesPanel({ pid, onPick }) {
+export function FilesPanel({ pid, scope = S, onPick }) {
   const files = useFiles(pid);
   const nodes = useMemo(() => buildNodes(files), [files]);
   const [open, setOpen] = useState(() => {
-    const ids = new Set(), parts = S.folder.split('/');
+    const ids = new Set(), parts = scope.folder.split('/');
     for (let i = 1; i < parts.length; i++) ids.add('d:' + parts.slice(0, i).join('/'));
     return ids;
   });
@@ -79,6 +79,6 @@ export function FilesPanel({ pid, onPick }) {
   const pick = id => onPick({ fid: id.startsWith('f:') ? id.slice(2) : '', folder: id.startsWith('d:') ? id.slice(2) : '' });
   return html`<div class="v-files" data-testid="editor-files">
     <${Tree} nodes=${nodes} expanded=${open} onToggle=${toggle} onSelect=${pick} label=${t('files.title')}
-      selected=${S.fid ? 'f:' + S.fid : S.folder ? 'd:' + S.folder : 'all'} />
+      selected=${scope.fid ? 'f:' + scope.fid : scope.folder ? 'd:' + scope.folder : 'all'} />
   </div>`;
 }

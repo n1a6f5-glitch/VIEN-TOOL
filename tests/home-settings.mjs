@@ -263,9 +263,9 @@ await t('palette runs Fix All Tags and opens Find & Replace on the active projec
   await pg.waitForSelector(`${tid('palette')}[open]`);
   await pg.keyboard.type('find');
   await pg.keyboard.press('Enter');
-  await pg.waitForSelector(tid('modal-find-replace'));
+  await pg.waitForSelector(`${tid('replace-sheet')}[open]`);
   await pg.keyboard.press('Escape');
-  await pg.waitForSelector(tid('modal-find-replace'), { state: 'detached' });
+  await pg.waitForSelector(`${tid('replace-sheet')}[open]`, { state: 'detached' });
 });
 
 await t('no console/page errors', async () => {

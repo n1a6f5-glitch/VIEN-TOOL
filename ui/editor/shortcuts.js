@@ -21,7 +21,7 @@ export function shortcutOf(e) {
 
 const HELP = [
   [['Ctrl', 'Enter'], 'done'], [['Ctrl', 'Shift', 'Enter'], 'doneTodo'], [['Alt', '↑ / ↓'], 'move'], [['Alt', 'T'], 'tag'],
-  [['Ctrl', 'F'], 'search'], [['Ctrl', 'K'], 'palette'], [['Esc'], 'leave']
+  [['Ctrl', 'F'], 'search'], [['Ctrl', 'H'], 'replace'], [['Ctrl', 'K'], 'palette'], [['Esc'], 'leave']
 ];
 
 export function ShortcutHelp({ open, onClose }) {

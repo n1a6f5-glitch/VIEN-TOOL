@@ -10,7 +10,6 @@ import { appStore, useStore } from '../store.js';
 import * as P from '../../core/project.js';
 import { lsSet, logOut, toast, withBusy } from '../dom.js';
 import { ctx, markDataChanged, render as redraw, setLegacyNavigator } from '../state.js';
-import { openFindReplaceModal } from '../modal.js';
 import { backupWorkspace } from '../workspace-actions.js';
 import { ROUTES, routeInfo, navigate, currentRoute, routeForLegacyState, useRoute } from '../router.js';
 import { dismissToast } from '../components/toast.js';
@@ -21,9 +20,10 @@ import { Settings } from './settings.js';
 import { EditorList } from '../editor/EditorList.js';
 import { QcScreen } from '../qc/QcScreen.js';
 import { KamusScreen } from '../kamus/KamusScreen.js';
+import { ReplaceSheet } from '../ganti/ReplaceSheet.js';
 import { Home } from './home.js';
 import { Palette } from './palette.js';
-import { isPaletteKey } from './commands.js';
+import { isPaletteKey, isReplaceKey } from './commands.js';
 import { setDisplayPref } from './display.js';
 import { t } from '../strings.js';
 
@@ -86,9 +86,9 @@ function ToastView() {
   return null;
 }
 
-// Commands of the palette. Fix All Tags and Find & Replace act on the whole active project, like the
-// Editor's buttons with "All Files" selected.
-function paletteCommands({ openLog, openProjects }) {
+// Commands of the palette. Fix All Tags acts on the whole active project, like the Editor's button with
+// "All Files" selected.
+function paletteCommands({ openLog, openProjects, openReplace }) {
   const go = ROUTES.map(r => ({
     id: 'go-' + r.id, label: t('palette.go', { name: t('nav.' + r.id) }), keywords: r.id, run: () => navigate(r.id)
   }));
@@ -103,7 +103,7 @@ function paletteCommands({ openLog, openProjects }) {
       toast(t('palette.fixTagsDone', { n }));
       await redraw();
     }) },
-    { id: 'find-replace', label: t('palette.findReplace'), keywords: 'cari ganti', run: async () => openFindReplaceModal(await P.listFiles(ctx.store, ctx.proj.id)) },
+    { id: 'find-replace', label: t('palette.findReplace'), keywords: 'cari ganti', run: openReplace },
     { id: 'theme-light', label: t('palette.theme.light'), keywords: 'theme light', run: () => setDisplayPref('theme', 'light') },
     { id: 'theme-dark', label: t('palette.theme.dark'), keywords: 'theme dark', run: () => setDisplayPref('theme', 'dark') },
     { id: 'theme-auto', label: t('palette.theme.auto'), keywords: 'theme auto sistem', run: () => setDisplayPref('theme', 'auto') },
@@ -119,20 +119,26 @@ export function App() {
   const [projOpen, setProjOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [replaceOpen, setReplaceOpen] = useState(false);
 
   useEffect(() => { lsSet('vien.route', route); }, [route]);
   useEffect(() => {
     const onKey = e => {
-      if (!isPaletteKey(e)) return;
-      e.preventDefault();
-      setPaletteOpen(true);
+      if (isPaletteKey(e)) {
+        e.preventDefault();
+        setPaletteOpen(true);
+      } else if (isReplaceKey(e)) {
+        // Also inside a dialog, where the browser would open its history.
+        e.preventDefault();
+        if (!document.querySelector('dialog[open]') && !document.querySelector('.modal-bg')) setReplaceOpen(true);
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
   const openLog = () => { appStore.set({ logErr: false }); setLogOpen(true); };
-  const commands = paletteCommands({ openLog, openProjects: () => setProjOpen(true) });
+  const commands = paletteCommands({ openLog, openProjects: () => setProjOpen(true), openReplace: () => setReplaceOpen(true) });
   const fromMore = () => setMoreOpen(false);
 
   let screen;
@@ -169,6 +175,7 @@ export function App() {
     <${ProjectSheet} open=${projOpen} onClose=${() => setProjOpen(false)} />
     <${LogSheet} open=${logOpen} onClose=${() => setLogOpen(false)} />
     <${Palette} open=${paletteOpen} onClose=${() => setPaletteOpen(false)} commands=${commands} />
+    <${ReplaceSheet} open=${replaceOpen} onClose=${() => setReplaceOpen(false)} />
     <${ToastView} />
   </div>`;
 }

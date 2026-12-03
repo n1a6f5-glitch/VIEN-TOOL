@@ -1,7 +1,7 @@
 // core/match.js – pure tiered matching of stored entries against freshly parsed lines (no store access).
 // Used by re-import so a translation follows the line it was written for instead of sticking to an index.
 
-const TAG_RE = /<T\d+>|<BR>/g;
+export const TAG_RE = /<T\d+>|<BR>/g;
 const NOISE_RE = /[\s\p{P}\p{S}]/gu;
 
 export function normalizeForMatch(s) {

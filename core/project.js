@@ -1488,6 +1488,16 @@ export function countSafeMatches(rawText, re) {
   return count;
 }
 
+// What replaceInTranslations does to one entry: { field, before, after, count }, or null when the entry stays as it is.
+export function replaceInEntry(e, re, replaceText = "", { targetField = "tgt", preserveCase = false, translatedOnly = false } = {}) {
+  const translated = !!(e.tgt && e.tgt.trim());
+  const speaker = targetField === "speaker";
+  if (!translated && (translatedOnly || !speaker)) return null;
+  const before = speaker ? e.tgtName || e.name || "" : e.tgt;
+  const { out, count } = replaceSafeSegments(before, re, replaceText, { preserveCase });
+  return count && out !== before ? { field: speaker ? "tgtName" : "tgt", before, after: out, count } : null;
+}
+
 // Mass Find & Replace across entries (supports Regex, Case Sensitive, Preserve Case, Exact Match, Translated Only, Target Field, Excluded IDs, and Undo)
 export async function replaceInTranslations(store, pid, {
   findText,
@@ -1515,26 +1525,12 @@ export async function replaceInTranslations(store, pid, {
 
   for (const e of es) {
     if (exSet && exSet.has(e.id)) continue;
-    if (translatedOnly && (!e.tgt || !e.tgt.trim())) continue;
-
-    if (targetField === "speaker") {
-      const curSpk = e.tgtName || e.name || "";
-      if (!curSpk) continue;
-      const r = replaceSafeSegments(curSpk, re, replaceText, { preserveCase });
-      if (!r.count || r.out === curSpk) continue;
-      snap.push(undoItem(e));
-      occurrences += r.count;
-      e.tgtName = r.out;
-      upd.push(e);
-    } else {
-      if (!e.tgt || !e.tgt.trim()) continue;
-      const r = replaceSafeSegments(e.tgt, re, replaceText, { preserveCase });
-      if (!r.count || r.out === e.tgt) continue;
-      snap.push(undoItem(e));
-      occurrences += r.count;
-      e.tgt = r.out;
-      upd.push(e);
-    }
+    const r = replaceInEntry(e, re, replaceText, { targetField, preserveCase, translatedOnly });
+    if (!r) continue;
+    snap.push(undoItem(e));
+    occurrences += r.count;
+    e[r.field] = r.after;
+    upd.push(e);
   }
   if (upd.length) {
     const label = `Ganti '${clip(findText)}' → '${clip(replaceText)}' (${upd.length} baris)`;
