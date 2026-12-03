@@ -1,5 +1,7 @@
 // ui/editor/autosave.js — unsaved editor changes, kept per entry id so they outlive the row's DOM nodes.
 //   edit(entry, patch, { now })  patch: { tgt, tgtName, status }; saved after 700 ms, or at once with now
+//   markDone(entry)              saves the row as done; false, with a hint on the row, when its translation is empty
+//   needsText(id)                that hint is showing
 //   draftOf(id)                  { patch, state: 'typing' | 'saving' | 'failed' } or null
 //   current(entry)               newest saved copy of an entry that the list loaded earlier
 //   subscribe(id, fn)            fn() after every change of that entry's draft or saved copy
@@ -22,6 +24,7 @@ const KEY = 'vien.editorDrafts';
 const drafts = new Map();
 const saved = new Map();
 const subs = new Map();
+const hints = new Map();
 let queue = Promise.resolve();
 
 function enqueue(fn) {
@@ -83,7 +86,29 @@ async function readEntry(pid, id) {
 }
 
 // ── Saving ──
+const HINT_TIME = 4000;
+export const needsText = id => hints.has(id);
+
+function clearHint(id) {
+  clearTimeout(hints.get(id));
+  if (hints.delete(id)) notify(id);
+}
+
+export function markDone(entry) {
+  const { id } = entry, d = draftOf(id);
+  const text = (d && d.patch.tgt) ?? current(entry).tgt ?? '';
+  if (text.trim()) {
+    edit(entry, { status: 'done' }, { now: true });
+    return true;
+  }
+  clearTimeout(hints.get(id));
+  hints.set(id, setTimeout(() => clearHint(id), HINT_TIME));
+  notify(id);
+  return false;
+}
+
 export function edit(entry, patch, { now = false } = {}) {
+  clearHint(entry.id);
   let d = drafts.get(entry.id);
   if (!d) {
     d = { id: entry.id, pid: entry.pid, gid: entry.gid, base: textOf(current(entry)), patch: {}, sent: null, state: 'typing', timer: 0 };

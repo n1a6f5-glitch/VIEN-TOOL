@@ -152,6 +152,7 @@ export const STRINGS = {
   'editor.status': 'Status baris {gid}',
   'editor.flagAuto': 'Flag (dipasang otomatis saat tag tidak cocok)',
   'editor.done': 'Selesai',
+  'editor.needText': 'Isi terjemahan dulu',
   'editor.reopen': 'Buka lagi',
   'editor.typing': 'Mengetik…',
   'editor.saved': 'Tersimpan ✓',

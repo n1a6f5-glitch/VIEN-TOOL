@@ -273,6 +273,7 @@ await t('file tree, status chips and search narrow the list; counters follow a s
   await countIs('8 baris');
   const chip = pg.locator(tid('editor-filter-done'));
   assert((await chip.textContent()).trim().endsWith('0'), await chip.textContent());
+  await pg.locator(tid('editor-tl')).first().fill('Isi');
   await pg.locator(tid('editor-done')).first().click();
   await pg.waitForFunction(() => document.querySelector('[data-testid="editor-filter-done"]').textContent.trim().endsWith('1'));
   await pg.waitForFunction(() => [...document.querySelectorAll('.v-tree-item')].find(n => n.textContent.includes('b.ks')).textContent.includes('1/8'));
@@ -336,6 +337,39 @@ await t('shortcuts: done and next, next unfinished, previous and next row, searc
   await pg.waitForSelector(`${tid('editor-help-sheet')}[open] kbd`);
   await pg.keyboard.press('Escape');
   await pg.waitForSelector(`${tid('editor-help-sheet')}[open]`, { state: 'detached' });
+});
+
+await t('an empty translation is never marked done: Ctrl+Enter and the button stay on the row and say why', async () => {
+  await patchRows([[5, { tgt: '', status: 'todo', note: undefined }], [6, { tgt: 'b6', status: 'draft' }]]);
+  await pg.waitForFunction(() => document.querySelector('[data-gid="5"] [data-testid="editor-tl"]').value === '');
+  const state = async () => JSON.stringify([(await entryOf(5)).status, await pg.textContent(tid('progress-pill')), await pg.evaluate(async () => {
+    const P = await import('/core/project.js');
+    const { ctx } = await import('/ui/state.js');
+    return P.stats(ctx.store, ctx.proj.id);
+  })]);
+  await pg.evaluate(async () => { await (await import('/ui/state.js')).refreshStats(); });
+  const before = await state();
+  const hint = row(5).locator(`${tid('editor-save-indicator')}:has-text("Isi terjemahan dulu")`);
+  for (const text of ['', '   ']) for (const act of [() => pg.keyboard.press('Control+Enter'), () => pg.keyboard.press('Control+Shift+Enter'), () => row(5).locator(tid('editor-done')).click()]) {
+    await tl(5).fill('x');
+    await tl(5).fill(text);
+    await hint.waitFor({ state: 'detached' });
+    await act();
+    await hint.waitFor({ timeout: 3000 });
+    // Longer than the autosave delay.
+    await pg.waitForTimeout(900);
+    assert(await focusedGid() === 5, 'moved to row ' + await focusedGid());
+    assert(await state() === before, `${await state()} instead of ${before}`);
+  }
+  await tl(5).fill('Terisi');
+  await pg.keyboard.press('Control+Enter');
+  await focusIs(6);
+  await waitAsync(pg, async () => {
+    const P = await import('/core/project.js');
+    const { ctx } = await import('/ui/state.js');
+    return (await P.listEntries(ctx.store, ctx.proj.id)).find(e => e.gid === 5).status === 'done';
+  });
+  await pg.waitForFunction(x => document.querySelector('[data-testid="progress-pill"]').textContent !== x, JSON.parse(before)[1]);
 });
 
 await t('tag chips insert at the caret, Alt+T adds the next missing tag, extra tags are named', async () => {
@@ -550,6 +584,11 @@ await t('phone: a tap opens the focus sheet; type, move, finish; it stays above 
   await field.fill('Tiga');
   await ph.tap(tid('editor-focus-done'));
   await at(4);
+  // Row 4 is empty: it stays open and unfinished.
+  await ph.tap(tid('editor-focus-done'));
+  await sheet.locator(`${tid('editor-save-indicator')}:has-text("Isi terjemahan dulu")`).waitFor({ timeout: 3000 });
+  await at(4);
+  assert(await sheet.locator('.v-entry-todo').count() === 1, 'the empty row was marked done');
   await ph.tap(tid('editor-focus-prev'));
   await at(3);
   await waitAsync(ph, async () => {

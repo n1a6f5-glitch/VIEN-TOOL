@@ -11,7 +11,7 @@ import { Button, Icon, StatusBadge, STATUSES, TagChip } from '../components/inde
 import * as P from '../../core/project.js';
 import { maxVisibleSegmentLen } from '../../core/qc.js';
 import { ctx } from '../state.js';
-import { current, draftOf, edit, isSaved, save, subscribe } from './autosave.js';
+import { current, draftOf, edit, isSaved, markDone, needsText, save, subscribe } from './autosave.js';
 import { t } from '../strings.js';
 import { shortcutOf } from './shortcuts.js';
 import { diffText, splitTags, tagUse, wrapPreview } from './text-tools.js';
@@ -66,7 +66,7 @@ function ContextLine({ entry }) {
 
 function SaveState({ id, draft }) {
   const failed = draft && draft.state === 'failed';
-  const text = failed ? t('editor.saveFailed') : draft ? t('editor.typing') : isSaved(id) ? t('editor.saved') : '';
+  const text = failed ? t('editor.saveFailed') : needsText(id) ? t('editor.needText') : draft ? t('editor.typing') : isSaved(id) ? t('editor.saved') : '';
   return html`<span class="v-entry-save">
     <span role="status" class=${failed ? 'v-entry-failed' : 'v-muted'} data-testid="editor-save-indicator">${text}</span>
     ${failed ? html`<${Button} variant="ghost" data-testid="editor-retry" onClick=${() => save(id)}>${t('editor.retry')}</${Button}>` : null}
@@ -172,7 +172,7 @@ export function EntryRow({ entry: loaded, context, wantFocus, onFocused, onActiv
             </select>
           </span>
           <${SaveState} id=${id} draft=${draft} />
-          <${Button} data-testid="editor-done" onClick=${() => edit(entry, { status: status === 'done' ? 'draft' : 'done' }, { now: true })}>
+          <${Button} data-testid="editor-done" onClick=${() => (status === 'done' ? edit(entry, { status: 'draft' }, { now: true }) : markDone(entry))}>
             ${status === 'done' ? t('editor.reopen') : t('editor.done')}</${Button}>
         </div>
       </div>

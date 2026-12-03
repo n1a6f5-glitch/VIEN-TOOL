@@ -9,7 +9,7 @@ import { useMedia } from '../media.js';
 import { useStore } from '../store.js';
 import { ctx, S, refreshStats, resolveScopeFids, sanitizeScope } from '../state.js';
 import { t } from '../strings.js';
-import { edit, flushDrafts, forgetSaved } from './autosave.js';
+import { flushDrafts, forgetSaved, markDone } from './autosave.js';
 import { isFiltered, openSource, scriptContext } from './entry-source.js';
 import { EntryRow } from './EntryRow.js';
 import { FilesPanel, scopeLabel, useFiles } from './FilesPanel.js';
@@ -172,7 +172,7 @@ function List({ pid }) {
     else goTo(index);
   };
   const finish = async (index, skip) => {
-    edit(src.at(index), { status: 'done' }, { now: true });
+    if (!markDone(src.at(index))) return;
     if (!skip) { moveTo(index + 1); return; }
     await flushDrafts();
     const next = await src.nextTodo(index, ['todo', 'draft']);
@@ -232,7 +232,7 @@ function List({ pid }) {
     </${Sheet}>`}
   <div class="v-editor" data-testid="editor" onKeyDown=${onKey}>
     <${FocusSheet} open=${!!inSheet} gid=${inSheet ? inSheet.gid : ''} onClose=${closeSheet} onPrev=${() => sheetMove(sheetAt - 1)} onNext=${() => sheetMove(sheetAt + 1)}
-      onDone=${() => { edit(inSheet, { status: 'done' }, { now: true }); sheetMove(sheetAt + 1); }}>
+      onDone=${() => { if (markDone(inSheet)) sheetMove(sheetAt + 1); }}>
       ${inSheet ? row(inSheet, sheetAt) : null}
     </${FocusSheet}>
     <${ShortcutHelp} open=${helpOpen} onClose=${() => setHelpOpen(false)} />
