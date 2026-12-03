@@ -252,6 +252,57 @@ await t('context is the neighbouring script lines, under a filter and across gid
   await pg.evaluate(async () => { (await import('/ui/state.js')).S.q = ''; });
 });
 
+const count = () => pg.textContent(tid('editor-count'));
+const countIs = txt => pg.waitForFunction(x => document.querySelector('[data-testid="editor-count"]').textContent === x, txt);
+const search = async (q, txt) => { await pg.fill(tid('editor-search'), q); await countIs(txt); };
+// waitForFunction does not wait for an async predicate, so the loop runs in the page.
+const indexReady = () => pg.evaluate(async () => {
+  const { currentIndex } = await import('/ui/editor/search-cache.js');
+  const { ctx } = await import('/ui/state.js');
+  const end = Date.now() + 20000;
+  while (!currentIndex(ctx.proj.id)) {
+    if (Date.now() > end) throw new Error('no search index');
+    await new Promise(r => setTimeout(r, 20));
+  }
+});
+
+await t('file tree, status chips and search narrow the list; counters follow a save', async () => {
+  await openEditor();
+  const all = await count();
+  await pg.locator('[data-node-id^="f:"]', { hasText: 'b.ks' }).click();
+  await countIs('8 baris');
+  await pg.click(tid('editor-filter-done'));
+  await countIs('0 hasil');
+  await pg.click(tid('editor-filter-all'));
+  await countIs('8 baris');
+  const chip = pg.locator(tid('editor-filter-done'));
+  assert((await chip.textContent()).trim().endsWith('0'), await chip.textContent());
+  await pg.locator(tid('editor-done')).first().click();
+  await pg.waitForFunction(() => document.querySelector('[data-testid="editor-filter-done"]').textContent.trim().endsWith('1'));
+  await pg.waitForFunction(() => [...document.querySelectorAll('.v-tree-item')].find(n => n.textContent.includes('b.ks')).textContent.includes('1/8'));
+  await pg.locator('[data-node-id="all"]').click();
+  await countIs(all);
+});
+
+await t('search finds a row right after it was saved and right after a bulk action', async () => {
+  await indexReady();
+  await tl(3).fill('zebra satu');
+  await savedText(3);
+  await indexReady();
+  await search('ZEBRA', '1 hasil');
+  assert(await row(3).count() === 1, 'wrong row');
+  await pg.evaluate(async () => {
+    const P = await import('/core/project.js');
+    const { ctx, markDataChanged } = await import('/ui/state.js');
+    await P.replaceInTranslations(ctx.store, ctx.proj.id, { findText: 'zebra', replaceText: 'jerapah' });
+    markDataChanged();
+  });
+  await countIs('0 hasil');
+  await search('jerapah', '1 hasil');
+  assert(await tl(3).inputValue() === 'jerapah satu', await tl(3).inputValue());
+  await search('', await pg.evaluate(async () => (await import('/ui/state.js')).ctx.proj.stats.total + ' baris'));
+});
+
 await t('40,000 rows: small DOM, exact jump to a gid and to the next todo', async () => {
   await pg.evaluate(async () => {
     const P = await import('/core/project.js');
@@ -307,6 +358,69 @@ await t('40,000 rows: small DOM, exact jump to a gid and to the next todo', asyn
   const n = await pg.$$eval(`${tid('editor-list')} *`, els => els.length);
   assert(n < 1000, n + ' nodes');
   console.log('      list nodes: ' + n);
+});
+
+await t('40,000 rows without an index: results arrive in steps, and a newer search replaces a running one', async () => {
+  await pg.evaluate(async () => {
+    const { ctx, markQcDirty } = await import('/ui/state.js');
+    const { releaseIndex } = await import('/ui/editor/search-cache.js');
+    releaseIndex();
+    markQcDirty();
+    const orig = ctx.store.scanEntries;
+    window.scans = 0;
+    ctx.store.scanEntries = (pid, f, cb, o) => { window.scans++; return orig(pid, f, async (c, read) => { const r = await cb(c, read); await new Promise(x => setTimeout(x, 100)); return r; }, o); };
+    window.restoreScan = () => { ctx.store.scanEntries = orig; };
+    window.counts = [];
+    new MutationObserver(() => window.counts.push(document.querySelector('[data-testid="editor-count"]').textContent))
+      .observe(document.querySelector('[data-testid="editor-count"]'), { characterData: true, childList: true, subtree: true });
+  });
+  // Every row matches this one; it must be running, with rows on screen, when the next search starts.
+  await pg.fill(tid('editor-search'), '行');
+  await pg.waitForFunction(() => /^Mencari… \d{4,} hasil \(\d+\/40000 baris\)$/.test(document.querySelector('[data-testid="editor-count"]').textContent));
+  await row(1).waitFor();
+  await pg.fill(tid('editor-search'), '「行39999」');
+  await countIs('1 hasil');
+  await row(39999).waitFor();
+  const r = await pg.evaluate(() => ({ counts: window.counts, scans: window.scans }));
+  assert(!r.counts.includes('40000 hasil') && r.scans >= 2, JSON.stringify(r));
+  await pg.evaluate(() => window.restoreScan());
+  await pg.waitForTimeout(1500);
+  assert(await count() === '1 hasil' && await pg.locator(tid('editor-row')).count() === 1, 'the old search came back');
+  await search('', '40000 baris');
+  await indexReady();
+});
+
+await t('the search index outlives the Editor by 5 minutes, but not a project switch', async () => {
+  const r = await pg.evaluate(async () => {
+    const { closeIndex, currentIndex, openIndex } = await import('/ui/editor/search-cache.js');
+    const { ctx } = await import('/ui/state.js');
+    const { appStore } = await import('/ui/store.js');
+    const pid = ctx.proj.id, has = () => !!currentIndex(pid), out = [has()];
+    const real = window.setTimeout;
+    let release, delay;
+    window.setTimeout = (fn, ms) => { release = fn; delay = ms; return 0; };
+    closeIndex();
+    window.setTimeout = real;
+    out.push(delay, has());
+    release();
+    out.push(has());
+    openIndex(pid);
+    while (!has()) await new Promise(x => setTimeout(x, 20));
+    const { project } = appStore.get();
+    appStore.set({ project: { id: 'lain', name: 'Lain' } });
+    out.push(has());
+    appStore.set({ project });
+    return JSON.stringify(out);
+  });
+  assert(r === '[true,300000,true,false,false]', r);
+});
+
+await t('narrow screen: files open in a sheet and choosing one sets the scope', async () => {
+  await pg.setViewportSize({ width: 360, height: 740 });
+  await pg.click(tid('editor-files-open'));
+  await pg.locator(`${tid('editor-files-sheet')} [data-node-id="f:big"]`).click();
+  await pg.waitForSelector(`${tid('editor-files-sheet')}[open]`, { state: 'detached' });
+  await pg.waitForFunction(() => document.querySelector('[data-testid="editor-files-open"]').textContent.includes('big.ks'));
 });
 
 await t('narrow screen: columns stack and the page does not scroll sideways', async () => {

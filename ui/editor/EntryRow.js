@@ -57,6 +57,8 @@ export function EntryRow({ entry: loaded, context, wantFocus, onFocused, onActiv
   useEffect(() => {
     if (!wantFocus || !ta.current) return;
     ta.current.focus({ preventScroll: true });
+    // A tall row above can leave the field below the visible part of the list.
+    ta.current.scrollIntoView({ block: 'nearest' });
     onFocused();
   }, [wantFocus]);
 

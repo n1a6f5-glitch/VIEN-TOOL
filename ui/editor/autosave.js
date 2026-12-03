@@ -3,6 +3,8 @@
 //   draftOf(id)                  { patch, state: 'typing' | 'saving' | 'failed' } or null
 //   current(entry)               newest saved copy of an entry that the list loaded earlier
 //   subscribe(id, fn)            fn() after every change of that entry's draft or saved copy
+//   forgetSaved()                call before rows are read again; the function it returns drops the older saved copies,
+//                                to be called when the new rows are shown
 //   flushDrafts()                saves everything pending; null when there is nothing to wait for
 //   recoverDrafts()              run once at startup, before any screen is drawn
 // All writes go through one queue: two setTranslation calls at the same time would both start from the same
@@ -13,6 +15,7 @@ import { ctx, markQcDirty, refreshStats } from '../state.js';
 import { showToast } from '../components/toast.js';
 import { t } from '../strings.js';
 import { addLostDraft } from './lost-drafts.js';
+import { indexSaved } from './search-cache.js';
 
 const DELAY = 700;
 const KEY = 'vien.editorDrafts';
@@ -46,8 +49,12 @@ export function subscribe(id, fn) {
 
 export const current = entry => saved.get(entry.id) || entry;
 export const isSaved = id => saved.has(id) && !drafts.has(id);
-// Called just before rows are read again, so old copies cannot hide what a bulk action wrote.
-export const forgetSaved = () => saved.clear();
+// Old copies must not hide what a bulk action wrote. They stay until the new rows replace the old ones on screen:
+// an old row without its saved copy would show, and then save again, the text from before that save.
+export function forgetSaved() {
+  const old = [...saved];
+  return () => { for (const [id, e] of old) if (saved.get(id) === e) saved.delete(id); };
+}
 
 export function draftOf(id) {
   const d = drafts.get(id);
@@ -126,6 +133,7 @@ export function save(id, { auto = false } = {}) {
       writeJournal(id, null);
     }
     markQcDirty();
+    indexSaved(e);
     notify(id);
     await refreshStats().catch(err => logOut(`[ERR] ${errText(err)}`));
   });

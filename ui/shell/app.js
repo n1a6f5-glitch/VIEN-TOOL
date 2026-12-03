@@ -5,6 +5,7 @@
 // Also hosts the header, the Log / project / Lainnya sheets and the single toast region (#toast).
 import { html, render, useEffect, useLayoutEffect, useState } from '../components/preact.js';
 import { Icon, IconButton, Sheet } from '../components/index.js';
+import { useMedia } from '../media.js';
 import { appStore, useStore } from '../store.js';
 import * as P from '../../core/project.js';
 import { lsSet, logOut, toast, withBusy } from '../dom.js';
@@ -27,19 +28,6 @@ import { t } from '../strings.js';
 const BOTTOM = ['beranda', 'editor', 'batch', 'cek', 'build'];
 const MORE = ['impor', 'kamus', 'arsip', 'pengaturan'];
 const WIDE = '(min-width: 900px)';
-
-function useMedia(query) {
-  const mq = typeof matchMedia === 'function' ? matchMedia(query) : null;
-  const [on, setOn] = useState(mq ? mq.matches : true);
-  useEffect(() => {
-    if (!mq) return undefined;
-    const fn = () => setOn(mq.matches);
-    mq.addEventListener('change', fn);
-    fn();
-    return () => mq.removeEventListener('change', fn);
-  }, [query]);
-  return on;
-}
 
 // An old screen that switches screens (S.tool / S.subtab + render()) becomes a route change.
 setLegacyNavigator((tool, subtab) => {
