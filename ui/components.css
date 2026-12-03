@@ -183,7 +183,8 @@
 .v-tree-meta { font-size: var(--v-fs-12); color: var(--v-muted); font-variant-numeric: tabular-nums; }
 
 /* ---------- VirtualList ---------- */
-.v-vlist { position: relative; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--v-line); border-radius: var(--v-radius-lg); background: var(--v-surface); }
+/* The list keeps its own scroll anchor; the browser's would correct the same shift a second time. */
+.v-vlist { position: relative; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; border: 1px solid var(--v-line); border-radius: var(--v-radius-lg); background: var(--v-surface); }
 .v-vlist:focus-visible { outline: 2px solid var(--v-focus); outline-offset: 2px; }
 .v-vlist-inner { position: relative; width: 100%; }
 .v-vlist-row { position: absolute; top: 0; left: 0; right: 0; }

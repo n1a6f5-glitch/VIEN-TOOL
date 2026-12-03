@@ -232,9 +232,33 @@ await t('40,000 rows: small DOM, exact jump to a gid and to the next todo', asyn
       return a.top >= l.top && a.bottom <= l.bottom;
     });
   };
-  await pg.fill(tid('editor-gid'), '#25000');
-  await pg.click(tid('editor-go-gid'));
-  assert(await inView(25000), 'row 25000 is not in view');
+  // Slow CPU and fractional row heights: rows are measured while the list is still settling after the jump.
+  const cdp = await bctx.newCDPSession(pg);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const style = await pg.addStyleTag({ content: '.v-entry * { font-size: 17.3px !important; line-height: 1.63 !important; }' });
+  for (const gid of [12345, 35000, 20059, 20060, 25000]) {
+    await pg.fill(tid('editor-gid'), '#' + gid);
+    await pg.click(tid('editor-go-gid'));
+    assert(await inView(gid), `row ${gid} is not in view`);
+  }
+  // Context lines appear above the text being edited; the text itself must not move on screen.
+  const topOf = gid => tl(gid).evaluate(el => el.getBoundingClientRect().top);
+  for (const gid of [25001, 25000, 25001, 25000]) {
+    // At the top edge the row is also the browser's own scroll anchor, which must not correct the shift again.
+    await row(gid).evaluate(el => {
+      const list = el.closest('.v-vlist');
+      list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    });
+    await pg.waitForTimeout(300);
+    await tl(gid).evaluate(el => el.focus({ preventScroll: true }));
+    const before = await topOf(gid);
+    await row(gid).locator(tid('editor-context')).first().waitFor();
+    await pg.waitForTimeout(500);
+    const moved = Math.round(await topOf(gid) - before);
+    assert(Math.abs(moved) <= 2, `row ${gid} moved ${moved}px when its context appeared`);
+  }
+  await style.evaluate(el => el.remove());
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   await pg.click(tid('editor-go-todo'));
   assert(await inView(35000), 'row 35000 is not in view');
   const n = await pg.$$eval(`${tid('editor-list')} *`, els => els.length);

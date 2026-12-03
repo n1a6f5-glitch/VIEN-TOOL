@@ -70,7 +70,8 @@ function List({ pid }) {
 
   const goTo = (index, missing) => {
     if (index < 0) { toast(missing); return; }
-    api.current.scrollToIndex(index);
+    // One row of room above, so the context lines before the target are visible.
+    api.current.scrollToIndex(index - 1);
     setFocusAt(index);
   };
   const goGid = async e => {
