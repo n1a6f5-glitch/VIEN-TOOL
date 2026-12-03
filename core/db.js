@@ -53,7 +53,7 @@ function batchTables(ops) {
   return [...tables];
 }
 
-function buildSearchHaystack(e) {
+export function buildSearchHaystack(e) {
   const isCh = e.kind === 'C' || (e.name || '').toLowerCase() === 'choice';
   const rawSrc = e.src || '';
   const rawTgt = e.tgt || '';

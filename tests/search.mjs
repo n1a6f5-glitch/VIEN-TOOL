@@ -1,9 +1,9 @@
 // Large-list support: getMany / scanEntries, searchEntryIds and getEntryWindow on both store adapters.
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
-import { createMemoryStore, createIdbStore } from '../core/db.js';
+import { buildSearchHaystack, createMemoryStore, createIdbStore, matchEntryFilter } from '../core/db.js';
 import * as P from '../core/project.js';
-import { searchEntryIds } from '../core/search.js';
+import { createSearchIndex, searchEntryIds } from '../core/search.js';
 
 let pass = 0, fail = 0;
 const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('FAIL  ' + n + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 6).join('\n     ')); } };
@@ -147,6 +147,54 @@ for (const [label, make] of ADAPTERS) {
     assert.equal(n, 2);
   });
 
+  await t(`[${label}] search index equals searchEntryIds for every scope, status, text and choice filter`, async () => {
+    const st = make();
+    await project(st);
+    const ix = createSearchIndex(st, 'p1', { chunk: 7 });
+    assert.equal(await ix.build(), true);
+    const scopes = [{}, { fid: 'f1' }, { fids: ['f0', 'f2'] }, { fids: ['f2'] }, { fids: [] }, { folder: 'ch1' }, { folder: 'ch2' }, { folder: 'none' }];
+    for (const scope of scopes) for (const status of [undefined, ...P.STATUS]) for (const q of [undefined, '  ', 'HALO', 'ふふですね', '花子', '#000007', 'pilihan', 'tidak ada']) for (const onlyChoices of [false, true]) {
+      const f = { ...scope, status, q, onlyChoices };
+      assert.deepEqual(await ix.search(f), await searchEntryIds(st, 'p1', f), JSON.stringify(f));
+    }
+  });
+
+  await t(`[${label}] search index: rows saved during and after the build are found by their new text and status`, async () => {
+    const st = make();
+    await project(st);
+    let calls = 0, early, late;
+    const ix = createSearchIndex({ ...st, scanEntries: (pid, f, cb, o) => st.scanEntries(pid, f, async (c, read) => {
+      // The chunk was read before these saves: e2 was indexed already, e12 is in this stale chunk.
+      if (++calls === 2) {
+        early = await P.setTranslation(st, 'e2', { tgt: 'awal baru', status: 'done' });
+        late = await P.setTranslation(st, 'e12', { tgt: 'akhir baru', status: 'done' });
+        ix.put(early); ix.put(late);
+      }
+      return cb(c, read);
+    }, o) }, 'p1', { chunk: 10 });
+    await ix.build();
+    const same = async f => { const r = await ix.search(f); assert.deepEqual(r, await searchEntryIds(st, 'p1', f), JSON.stringify(f)); return r.ids; };
+    assert.deepEqual(await same({ q: 'baru' }), ['e2', 'e12']);
+    ix.put(await P.setTranslation(st, 'e20', { tgt: 'susulan baru', status: 'draft' }));
+    assert.deepEqual(await same({ q: 'baru' }), ['e2', 'e12', 'e20']);
+    for (const status of P.STATUS) await same({ status });
+  });
+
+  await t(`[${label}] search index: stops at the size limit and on abort`, async () => {
+    const st = make();
+    await project(st);
+    let chunks = 0;
+    const spy = { ...st, scanEntries: (pid, f, cb, o) => st.scanEntries(pid, f, (c, read) => { chunks++; return cb(c, read); }, o) };
+    const small = createSearchIndex(spy, 'p1', { chunk: 5, maxBytes: 1500 });
+    assert.equal(await small.build(), false);
+    assert.ok(small.bytes > 1500 && chunks < 6, `${small.bytes} bytes, ${chunks} chunks`);
+    const ac = new AbortController();
+    chunks = 0;
+    const stop = { ...st, scanEntries: (pid, f, cb, o) => st.scanEntries(pid, f, (c, read) => { if (++chunks === 2) ac.abort(); return cb(c, read); }, o) };
+    await assert.rejects(createSearchIndex(stop, 'p1', { chunk: 5 }).build({ signal: ac.signal }), { name: 'AbortError' });
+    assert.equal(chunks, 2);
+  });
+
   await t(`[${label}] getEntryWindow: context at the start, middle and end, with and without ids`, async () => {
     const st = make();
     await project(st);
@@ -170,6 +218,16 @@ for (const [label, make] of ADAPTERS) {
     assert.deepEqual(gone.rows.map(r => r.entry && r.entry.gid), [1, undefined, 3]);
   });
 }
+
+await t('buildSearchHaystack is the text matchEntryFilter searches', async () => {
+  const e = entry(7, { src: 'ふふ<T1>ですね<BR>はい', tgt: 'Hehe<T1> ya', name: 'Choice', tgtName: 'Pilihan' });
+  const hay = buildSearchHaystack(e);
+  assert.equal(hay, hay.toLowerCase());
+  for (const q of ['ふふですね はい', '<t1>', 'hehe ya', '#7', '#000007', 'select', 'tidak ada']) {
+    assert.equal(hay.includes(q), matchEntryFilter(e, { qLow: q }), q);
+  }
+  assert.ok(hay.includes('ふふですね はい') && hay.includes('#000007') && !hay.includes('tidak ada'));
+});
 
 await t('[indexeddb] scanEntries never reads the whole index at once', async () => {
   const st = createIdbStore('vien-search-' + (++dbSeq));
