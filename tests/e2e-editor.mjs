@@ -617,6 +617,8 @@ await t('import, translate and finish a script with the keyboard alone', async (
     localStorage.setItem('vien.pid', (await P.createProject(ctx.store, 'Papan ketik', {})).id);
     location.hash = '#/impor';
   });
+  // Playwright starts intercepting file choosers with the first listener, which can take longer than the key press below.
+  pg.on('filechooser', () => {});
   await pg.reload();
   await pg.waitForSelector(tid('import-file'));
   const tabTo = async id => {
