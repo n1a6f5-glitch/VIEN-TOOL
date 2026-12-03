@@ -10,8 +10,10 @@
 //   height       CSS height of the scroll area (default '60vh')
 //   label        accessible name of the list
 //   apiRef       optional ref; receives { scrollToIndex(i), indexAt(px) }
+//   onRange      optional (first, last) => void, after the rendered index range changed
+// When rows above change height, the scroll position follows so the focused (else the first visible) row stays put.
 //   extra attributes (data-testid…) go on the scroll container.
-import { html, useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState } from './preact.js';
+import { html, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from './preact.js';
 import { t } from '../strings.js';
 
 // Largest i with offsets[i] <= y.
@@ -24,7 +26,7 @@ function search(offsets, n, y) {
   return Math.min(lo, Math.max(0, n - 1));
 }
 
-export function VirtualList({ items = [], renderItem, itemKey = (it, i) => i, estimate = 48, overscan = 4, height = '60vh', label, apiRef, class: extra, ...rest }) {
+export function VirtualList({ items = [], renderItem, itemKey = (it, i) => i, estimate = 48, overscan = 4, height = '60vh', label, apiRef, onRange, class: extra, ...rest }) {
   const scroller = useRef(null);
   const sizes = useRef(new Map());
   const observed = useRef(new Set());
@@ -90,10 +92,25 @@ export function VirtualList({ items = [], renderItem, itemKey = (it, i) => i, es
     });
   };
 
+  const anchor = useRef(null);
+  useLayoutEffect(() => {
+    const el = scroller.current, a = anchor.current;
+    if (a && a.items === items && a.offsets !== offsets && a.i < n) {
+      const moved = offsets[a.i] - a.offsets[a.i];
+      if (moved) el.scrollTop += moved;
+    }
+    const top = el.scrollTop;
+    const focused = el.contains(document.activeElement) && document.activeElement.closest('.v-vlist-row');
+    const fi = focused ? +focused.dataset.index : -1;
+    const visible = fi >= 0 && fi < n && offsets[fi + 1] > top && offsets[fi] < top + el.clientHeight;
+    anchor.current = { items, offsets, i: visible ? fi : search(offsets, n, top) };
+  });
+
   // Keys are strings in dataset, so normalize them for the size map as well.
   const keyOf = (it, i) => String(itemKey(it, i));
   const first = n ? Math.max(0, search(offsets, n, view.top) - overscan) : 0;
   const last = n ? Math.min(n - 1, search(offsets, n, view.top + (view.h || 600)) + overscan) : -1;
+  useEffect(() => { if (onRange && last >= 0) onRange(first, last); }, [first, last, onRange]);
   const rows = [];
   for (let i = first; i <= last; i++) {
     const it = items[i];

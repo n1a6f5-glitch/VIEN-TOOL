@@ -8,7 +8,7 @@ import { Icon, IconButton, Sheet } from '../components/index.js';
 import { appStore, useStore } from '../store.js';
 import * as P from '../../core/project.js';
 import { lsSet, logOut, toast, withBusy } from '../dom.js';
-import { ctx, markQcDirty, render as redraw, setLegacyNavigator } from '../state.js';
+import { ctx, markDataChanged, render as redraw, setLegacyNavigator } from '../state.js';
 import { openFindReplaceModal } from '../modal.js';
 import { backupWorkspace } from '../workspace-actions.js';
 import { ROUTES, routeInfo, navigate, currentRoute, routeForLegacyState, useRoute } from '../router.js';
@@ -17,6 +17,7 @@ import { Header, ProjectSheet } from './header.js';
 import { LogSheet } from './log-sheet.js';
 import { LegacyHost } from './legacy-host.js';
 import { Settings } from './settings.js';
+import { EditorList } from '../editor/EditorList.js';
 import { Home } from './home.js';
 import { Palette } from './palette.js';
 import { isPaletteKey } from './commands.js';
@@ -107,7 +108,7 @@ function paletteCommands({ openLog, openProjects }) {
     { id: 'backup', label: t('palette.backup'), keywords: 'workspace simpan', run: () => ctx.proj && backupWorkspace(ctx.proj.id) },
     { id: 'fix-tags', label: t('palette.fixTags'), keywords: 'tag perbaiki', run: () => withBusy(t('palette.fixTagsBusy'), async () => {
       const n = await P.fixAllTags(ctx.store, ctx.proj.id, {});
-      markQcDirty();
+      markDataChanged();
       logOut(`Tag <T#> diperbaiki otomatis di ${n} baris.`);
       toast(t('palette.fixTagsDone', { n }));
       await redraw();
@@ -147,6 +148,7 @@ export function App() {
   let screen;
   if (route === 'beranda') screen = html`<${Home} />`;
   else if (route === 'pengaturan') screen = html`<${Settings} onOpenProjects=${() => setProjOpen(true)} />`;
+  else if (route === 'editor-baru') screen = html`<${EditorList} />`;
   else screen = html`<${LegacyHost} key=${route} route=${route} />`;
 
   const moreActive = MORE.includes(route);

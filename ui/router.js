@@ -16,7 +16,10 @@ export const ROUTES = [
   { id: 'pengaturan', icon: 'settings', legacy: null }
 ];
 
-const BY_ID = new Map(ROUTES.map(r => [r.id, r]));
+// Reachable by address only (no nav item, no palette command): the new Editor until it replaces the old one in F3-G.
+const PREVIEW_ROUTES = [{ id: 'editor-baru', icon: 'editor', legacy: null }];
+
+const BY_ID = new Map([...ROUTES, ...PREVIEW_ROUTES].map(r => [r.id, r]));
 export const DEFAULT_ROUTE = 'impor';
 
 export const isRoute = id => BY_ID.has(id);
