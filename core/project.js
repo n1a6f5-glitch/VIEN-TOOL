@@ -754,6 +754,23 @@ export async function listEntriesPage(store, pid, { fid, folder, fids, status, q
   });
 }
 
+// Rows [start, start + count) plus `context` read-only neighbours on each side, as { rows: [{ index, entry, context }], total }.
+// With `ids` (from searchEntryIds) neighbours come from that list, and entry is undefined for an id deleted since.
+// Without `ids` the indexed cursor of listEntriesPage is used; it is only fast for the whole project, one status, or
+// one file, so any other filter should go through searchEntryIds.
+export async function getEntryWindow(store, pid, { ids, start = 0, count = 100, context = 2, fid, folder, fids, status } = {}) {
+  const from = Math.max(0, start - context), to = start + count + context;
+  let items, total;
+  if (ids) {
+    total = ids.length;
+    items = await store.getMany('entries', ids.slice(from, to));
+  } else {
+    // listEntriesPage reads limit 0 as "everything".
+    ({ items, total } = await listEntriesPage(store, pid, { fid, folder, fids, status, offset: from, limit: Math.max(1, to - from) }));
+  }
+  return { rows: items.slice(0, to - from).map((entry, i) => ({ index: from + i, entry, context: from + i < start || from + i >= start + count })), total };
+}
+
 export async function firstEntry(store, pid, { fid, folder, fids, status = 'todo', gidFrom = 0 } = {}) {
   const r = await listEntriesPage(store, pid, { fid, folder, fids, status, gidFrom, offset: 0, limit: 1 });
   return r.items[0] || null;

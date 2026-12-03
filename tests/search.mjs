@@ -1,7 +1,9 @@
-// Large-list support: getMany / scanEntries on both store adapters.
+// Large-list support: getMany / scanEntries, searchEntryIds and getEntryWindow on both store adapters.
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { createMemoryStore, createIdbStore } from '../core/db.js';
+import * as P from '../core/project.js';
+import { searchEntryIds } from '../core/search.js';
 
 let pass = 0, fail = 0;
 const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('FAIL  ' + n + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 6).join('\n     ')); } };
@@ -14,6 +16,21 @@ const ADAPTERS = [
 
 const entry = (n, extra = {}) => ({ id: 'e' + n, pid: 'p1', fid: n % 2 ? 'f1' : 'f2', idx: n, gid: n, name: '', src: 'src ' + n, tgt: '', tgtName: '', status: n % 3 ? 'todo' : 'done', kind: 'D', ...extra });
 const range = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1));
+
+// Three files in two folders, mixed statuses, choices, tags and translations; counters rebuilt by recount.
+async function project(st, n = 30) {
+  await st.put('projects', { id: 'p1', name: 'P1', settings: {}, glossary: {} });
+  await st.putMany('files', ['ch1/a.ks', 'ch1/b.ks', 'ch2/c.ks'].map((path, i) => ({ id: 'f' + i, pid: 'p1', name: path, path, order: i, kind: 'ks' })));
+  await st.putMany('entries', range(n, i => entry(i, {
+    fid: 'f' + Math.floor((i - 1) * 3 / n),
+    src: i % 5 ? 'ふふ<T1>ですね ' + i : 'つづき<BR>' + i,
+    tgt: i % 2 ? 'Halo dunia ' + i : '',
+    name: i % 7 ? '花子' : 'choice',
+    kind: i % 7 ? 'D' : 'C',
+    status: P.STATUS[i % 4]
+  })).reverse());
+  await P.recount(st, 'p1');
+}
 
 async function scan(st, pid, filter, opts) {
   const chunks = [];
@@ -81,6 +98,57 @@ for (const [label, make] of ADAPTERS) {
     await st.scanEntries('p1', {}, () => { calls++; return calls < 2; }, { chunk: 5 });
     assert.equal(calls, 2);
     await assert.rejects(st.scanEntries('p1', {}, () => { throw new Error('boom'); }), /boom/);
+  });
+
+  await t(`[${label}] searchEntryIds equals listEntries for every scope, status, text and choice filter`, async () => {
+    const st = make();
+    await project(st);
+    const scopes = [{}, { fid: 'f1' }, { fids: ['f0', 'f2'] }, { fids: ['f2'] }, { fids: [] }, { folder: 'ch1' }, { folder: 'ch2' }, { folder: 'none' }];
+    let nonEmpty = 0;
+    for (const scope of scopes) for (const status of [undefined, ...P.STATUS]) for (const q of [undefined, '  ', 'HALO', 'ふふですね', '花子', '#000007', 'pilihan', 'tidak ada']) for (const onlyChoices of [false, true]) {
+      const f = { ...scope, status, q, onlyChoices };
+      const want = (await P.listEntries(st, 'p1', f)).map(e => e.id);
+      if (want.length) nonEmpty++;
+      assert.deepEqual(await searchEntryIds(st, 'p1', f), { ids: want, total: want.length }, JSON.stringify(f));
+    }
+    assert.ok(nonEmpty > 100, 'filters that match something: ' + nonEmpty);
+    const es = await st.getMany('entries', (await searchEntryIds(st, 'p1')).ids);
+    assert.deepEqual(es.map(e => e.gid), range(30, n => n));
+  });
+
+  await t(`[${label}] searchEntryIds: abort rejects and reads no further chunk`, async () => {
+    const st = make();
+    await project(st);
+    const ac = new AbortController();
+    let chunks = 0;
+    const spy = { ...st, scanEntries: (pid, f, cb) => st.scanEntries(pid, f, c => { chunks++; if (chunks === 2) ac.abort(); return cb(c); }, { chunk: 3 }) };
+    await assert.rejects(searchEntryIds(spy, 'p1', { signal: ac.signal }), { name: 'AbortError' });
+    assert.equal(chunks, 2);
+    await assert.rejects(searchEntryIds(spy, 'p1', { signal: ac.signal }), { name: 'AbortError' });
+    assert.equal(chunks, 2, 'already aborted: nothing is read');
+  });
+
+  await t(`[${label}] getEntryWindow: context at the start, middle and end, with and without ids`, async () => {
+    const st = make();
+    await project(st);
+    const { ids } = await searchEntryIds(st, 'p1');
+    const show = r => r.rows.map(x => (x.context ? '~' : '') + x.index + ':' + x.entry.gid).join(' ');
+    for (const src of [{ ids }, {}]) {
+      const win = o => P.getEntryWindow(st, 'p1', { ...src, ...o });
+      assert.equal(show(await win({ start: 0, count: 3 })), '0:1 1:2 2:3 ~3:4 ~4:5');
+      assert.equal(show(await win({ start: 1, count: 1 })), '~0:1 1:2 ~2:3 ~3:4');
+      assert.equal(show(await win({ start: 10, count: 2 })), '~8:9 ~9:10 10:11 11:12 ~12:13 ~13:14');
+      assert.equal(show(await win({ start: 28, count: 5 })), '~26:27 ~27:28 28:29 29:30');
+      assert.equal(show(await win({ start: 5, count: 1, context: 0 })), '5:6');
+      assert.deepEqual((await win({ start: 99, count: 5 })).rows, []);
+      assert.equal((await win({ start: 0, count: 1 })).total, 30);
+    }
+    const scoped = await P.getEntryWindow(st, 'p1', { fid: 'f1', start: 0, count: 1 });
+    assert.equal(show(scoped), '0:11 ~1:12 ~2:13');
+    assert.equal(scoped.total, 10);
+    await st.delete('entries', ids[1]);
+    const gone = await P.getEntryWindow(st, 'p1', { ids, start: 0, count: 3, context: 0 });
+    assert.deepEqual(gone.rows.map(r => r.entry && r.entry.gid), [1, undefined, 3]);
   });
 }
 

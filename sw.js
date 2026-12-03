@@ -23,6 +23,7 @@ const SHELL = [
   './core/match.js',
   './core/project.js',
   './core/qc.js',
+  './core/search.js',
   './core/services/workspace.js',
   './core/snapshot.js',
   './core/util.js',
