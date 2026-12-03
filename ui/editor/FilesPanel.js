@@ -1,13 +1,13 @@
 // ui/editor/FilesPanel.js — file and folder tree for choosing a scope; by default the editor's (S.fid / S.folder).
 //   FilesPanel props: pid, scope { fid, folder }, onPick({ fid, folder }) after a choice. It updates itself when counters change.
 //   useFiles(pid)           files with their counters, kept up to date
-//   scopeStats(files)       summed { total, todo, draft, done, flag } of the files in the current scope
+//   scopeStats(files, scope)  summed { total, todo, draft, done, flag } of the files in the scope
 //   scopeLabel(files, scope)  short name of the scope
 import { html, useEffect, useMemo, useState } from '../components/preact.js';
 import { Tree } from '../components/index.js';
 import * as P from '../../core/project.js';
 import { useStore } from '../store.js';
-import { ctx, resolveScopeFids, S } from '../state.js';
+import { ctx, S } from '../state.js';
 import { t } from '../strings.js';
 
 const KEYS = ['total', ...P.STATUS];
@@ -27,8 +27,8 @@ export function useFiles(pid) {
   return files;
 }
 
-export function scopeStats(files) {
-  const fids = resolveScopeFids(files);
+export function scopeStats(files, scope = S) {
+  const fids = P.resolveScopeFids(files, scope);
   return sum(fids ? files.filter(f => fids.includes(f.id)) : files);
 }
 

@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { createMemoryStore, createIdbStore } from '../core/db.js';
+import { TAG_RE } from '../core/match.js';
 import * as P from '../core/project.js';
 import { checkReplace, previewReplace } from '../core/services/replace.js';
 
@@ -51,6 +52,7 @@ for (const [label, make] of [['memory', () => createMemoryStore()], ['indexeddb'
       const after = await texts(st, pid), at = c.targetField === 'speaker' ? 1 : 0;
       const diff = [...after].filter(([id, v]) => v[at] !== before.get(id)[at]).map(([id, v]) => [id, before.get(id)[at] || before.get(id)[2], v[at]]);
       assert.deepEqual(pre.rows.map(x => [x.id, x.before, x.after]), diff, name);
+      for (const [, was, now] of diff) assert.deepEqual(now.match(TAG_RE), was.match(TAG_RE), `tags ${name}: ${now}`);
       changed += diff.length;
       if (r.replacedEntries) await P.undoApply(st, pid);
       assert.deepEqual(await texts(st, pid), before, name);
@@ -62,6 +64,9 @@ for (const [label, make] of [['memory', () => createMemoryStore()], ['indexeddb'
     const { st, pid } = await project();
     const pre = await previewReplace(st, pid, { findText: 'kata', replaceText: 'x' }, { limit: 1, chunk: 2 });
     assert.deepEqual([pre.rows.length, pre.lines], [1, 3]);
+    let scanned = 0;
+    await previewReplace(st, pid, { findText: 'kata', folder: 'bab' }, { chunk: 2, onProgress: p => { scanned = p.scanned; } });
+    assert.equal(scanned, 3, 'a folder counts its own rows only');
     const ac = new AbortController();
     let calls = 0;
     await assert.rejects(previewReplace(st, pid, { findText: 'kata', replaceText: 'x' }, { chunk: 1, signal: ac.signal, onProgress: () => { calls++; ac.abort(); } }), { name: 'AbortError' });

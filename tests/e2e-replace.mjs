@@ -147,25 +147,28 @@ await t('40,000 rows: one scan at a time, Batal answers within 200 ms, counts co
   await pg.waitForSelector(tid('home-import'));
   await pg.evaluate(async () => {
     const P = await import('/core/project.js');
-    const { ctx, markDataChanged, refreshStats, switchProject } = await import('/ui/state.js');
+    const { ctx, markDataChanged, refreshStats, S, switchProject } = await import('/ui/state.js');
     const p = await P.createProject(ctx.store, 'Besar', {});
-    const { file } = await P.addFile(ctx.store, p.id, 'a.txt', new TextEncoder().encode('「一」\n'));
+    const { file } = await P.addFile(ctx.store, p.id, 'bab/a.txt', new TextEncoder().encode('「一」\n'));
     const [e] = await P.listEntries(ctx.store, p.id);
     for (let i = 0; i < 40000; i += 4000) {
       await ctx.store.putMany('entries', Array.from({ length: 4000 }, (_, k) => ({
-        ...e, id: i + k ? `big-${i + k}` : e.id, idx: String(i + k), gid: i + k + 1, fid: file.id, src: '「今日もいい天気ですね。」<T1>', tgt: `Hari ini cerah ya, kata ${i + k}.<T1>`, status: 'draft' })));
+        ...e, id: i + k ? `big-${i + k}` : e.id, idx: String(i + k), gid: i + k + 3, fid: file.id, src: '「今日もいい天気ですね。」<T1>', tgt: `Hari ini cerah ya, kata ${i + k}.<T1>`, status: 'draft' })));
     }
+    // One more row outside the folder that is searched.
+    await P.addFile(ctx.store, p.id, 'b.txt', new TextEncoder().encode('「二」'));
     await P.recount(ctx.store, p.id);
     await switchProject(p.id);
     markDataChanged();
     await refreshStats();
-    // Counts scans that run at the same time.
+    Object.assign(S, { fid: '', folder: 'bab' });
+    // Counts scans that run at the same time, and scans that were cut short.
     const scan = ctx.store.scanEntries;
-    window.scans = { now: 0, most: 0, all: 0 };
+    window.scans = { now: 0, most: 0, all: 0, cut: 0 };
     ctx.store.scanEntries = async (...a) => {
       const s = window.scans;
       s.all++; s.most = Math.max(s.most, ++s.now);
-      try { return await scan.apply(ctx.store, a); } finally { s.now--; }
+      try { return await scan.apply(ctx.store, a); } catch (err) { s.cut++; throw err; } finally { s.now--; }
     };
   });
   await open();
@@ -174,6 +177,8 @@ await t('40,000 rows: one scan at a time, Batal answers within 200 ms, counts co
   await pg.locator(`${tid('fr-progress')}:has-text("Memindai")`).waitFor();
   await pg.fill(tid('fr-find'), 'kata');
   await pg.waitForFunction(() => window.scans.all === 2 && /Memindai/.test(document.querySelector('[data-testid="fr-progress"]').textContent));
+  assert((await pg.textContent(tid('fr-progress'))).includes('/40000 baris'), 'total of the folder: ' + await pg.textContent(tid('fr-progress')));
+  assert(await pg.evaluate(() => window.scans.cut) === 1, 'the first scan was not aborted');
   const ms = await pg.evaluate(() => new Promise(done => {
     const btn = document.querySelector('[data-testid="fr-cancel"]');
     // A timer, so the click waits for the page like a real one.

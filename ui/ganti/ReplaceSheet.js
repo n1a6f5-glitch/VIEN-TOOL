@@ -7,7 +7,7 @@ import * as P from '../../core/project.js';
 import { checkReplace, previewReplace } from '../../core/services/replace.js';
 import { logOut, toastError, withBusy } from '../dom.js';
 import { flushDrafts } from '../editor/autosave.js';
-import { FilesPanel, scopeLabel, useFiles } from '../editor/FilesPanel.js';
+import { FilesPanel, scopeLabel, scopeStats, useFiles } from '../editor/FilesPanel.js';
 import { ctx, markDataChanged, refreshStats, S, sanitizeScope } from '../state.js';
 import { appStore, useStore } from '../store.js';
 import { t } from '../strings.js';
@@ -25,7 +25,6 @@ function Row({ row, checked, disabled, onToggle }) {
 
 function Body({ pid }) {
   const dataRev = useStore(s => s.dataRev);
-  const total = useStore(s => s.stats.total);
   // The overlay of withBusy lies under this sheet, so the sheet shows the wait itself.
   const busy = useStore(s => (s.status.mode === 'busy' ? s.status.text : ''));
   const files = useFiles(pid);
@@ -94,8 +93,7 @@ function Body({ pid }) {
 
   const n = fresh ? fresh.lines - excluded.size : 0;
   const rest = fresh ? fresh.lines - fresh.rows.length : 0;
-  const file = opts.fid && files.find(f => f.id === opts.fid);
-  const toScan = file ? file.stats.total : total;
+  const { total } = scopeStats(files, opts);
   const now = scan && scan.key === key ? scan : null;
   let state;
   if (error) state = error === 'none' ? html`<p class="v-muted">${t('fr.start')}</p>` : null;
@@ -107,7 +105,7 @@ function Body({ pid }) {
       <${Button} onClick=${() => setRun(x => x + 1)} data-testid="fr-again">${t('fr.again')}</${Button}></div>`;
   } else {
     state = html`<div class="v-stack" data-testid="fr-progress">
-      <${Progress} value=${now ? now.scanned : 0} max=${toScan || 1} showLabel label=${now ? t('fr.scanning', { scanned: now.scanned, n: now.lines, total: toScan }) : t('fr.waiting')} />
+      <${Progress} value=${now ? now.scanned : 0} max=${total || 1} showLabel label=${now ? t('fr.scanning', { scanned: now.scanned, n: now.lines, total }) : t('fr.waiting')} />
       <div><${Button} onClick=${cancel} data-testid="fr-cancel">${t('fr.cancel')}</${Button}></div>
     </div>`;
   }
