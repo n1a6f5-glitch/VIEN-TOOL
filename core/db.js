@@ -98,9 +98,10 @@ async function scanPages(readPage, pid, { fid, fids, status, gidFrom = 0 } = {},
     const last = rows[rows.length - 1].gid;
     if (last !== from) { from = last; seen = new Set(); }
     for (let i = rows.length - 1; i >= 0 && rows[i].gid === last; i--) seen.add(rows[i].id);
-    // A chunk can be empty after filtering; it is still reported so the caller can cancel or show progress.
+    // A chunk can be empty after filtering; it is still reported, with the number of rows read, so the caller
+    // can cancel or show progress.
     const matched = rows.filter(e => e.pid === pid && matchEntryFilter(e, { fid, fidSet, status, gidFrom }));
-    if (await onChunk(matched) === false) return;
+    if (await onChunk(matched, rows.length) === false) return;
     if (raw.length < want && fresh.length <= chunk) return;
     await new Promise(r => setTimeout(r, 0));
   }

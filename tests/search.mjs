@@ -121,11 +121,30 @@ for (const [label, make] of ADAPTERS) {
     await project(st);
     const ac = new AbortController();
     let chunks = 0;
-    const spy = { ...st, scanEntries: (pid, f, cb) => st.scanEntries(pid, f, c => { chunks++; if (chunks === 2) ac.abort(); return cb(c); }, { chunk: 3 }) };
+    const spy = { ...st, scanEntries: (pid, f, cb) => st.scanEntries(pid, f, (c, read) => { chunks++; if (chunks === 2) ac.abort(); return cb(c, read); }, { chunk: 3 }) };
     await assert.rejects(searchEntryIds(spy, 'p1', { signal: ac.signal }), { name: 'AbortError' });
     assert.equal(chunks, 2);
     await assert.rejects(searchEntryIds(spy, 'p1', { signal: ac.signal }), { name: 'AbortError' });
     assert.equal(chunks, 2, 'already aborted: nothing is read');
+  });
+
+  await t(`[${label}] searchEntryIds: onProgress per chunk adds up to the final ids; abort stops the calls`, async () => {
+    const st = make();
+    await project(st);
+    const small = { ...st, scanEntries: (pid, f, cb) => st.scanEntries(pid, f, cb, { chunk: 7 }) };
+    for (const f of [{}, { q: 'halo' }, { q: 'tidak ada' }, { fids: ['f0', 'f2'], status: 'done' }]) {
+      const calls = [];
+      const r = await searchEntryIds(small, 'p1', { ...f, onProgress: x => calls.push(x) });
+      assert.deepEqual(r, await searchEntryIds(st, 'p1', f), 'result unchanged');
+      assert.deepEqual(calls.flatMap(c => c.newIds), r.ids);
+      let sum = 0;
+      for (const c of calls) assert.equal(c.matched, sum += c.newIds.length);
+      if (!f.status) assert.deepEqual(calls.map(c => c.scanned), [7, 14, 21, 28, 30]);
+    }
+    const ac = new AbortController();
+    let n = 0;
+    await assert.rejects(searchEntryIds(small, 'p1', { signal: ac.signal, onProgress: () => { if (++n === 2) ac.abort(); } }), { name: 'AbortError' });
+    assert.equal(n, 2);
   });
 
   await t(`[${label}] getEntryWindow: context at the start, middle and end, with and without ids`, async () => {

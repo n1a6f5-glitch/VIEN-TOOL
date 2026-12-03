@@ -11,7 +11,9 @@ import { ensureMigrated, listFiles, resolveScopeFids } from './project.js';
 
 // Returns { ids, total } in gid order. Aborting rejects with the signal's reason instead of returning a partial
 // list, which a caller could otherwise cache as complete.
-export async function searchEntryIds(store, pid, { fid, fids, folder, status, q, onlyChoices = false, signal } = {}) {
+// onProgress({ scanned, matched, newIds }) runs after every chunk: rows read and ids matched so far, plus the ids this
+// chunk added. `scanned` counts the index being read: the file for one file, else the status, else the project.
+export async function searchEntryIds(store, pid, { fid, fids, folder, status, q, onlyChoices = false, signal, onProgress } = {}) {
   if (signal) signal.throwIfAborted();
   await ensureMigrated(store, pid);
   let scope = fids;
@@ -22,9 +24,14 @@ export async function searchEntryIds(store, pid, { fid, fids, folder, status, q,
   const one = fid || (scope && scope.length === 1 ? scope[0] : undefined);
   const qLow = q ? q.trim().toLowerCase() : '';
   const ids = [];
-  await store.scanEntries(pid, { fid: one, fids: one ? undefined : scope, status: status || undefined }, chunk => {
+  let scanned = 0;
+  await store.scanEntries(pid, { fid: one, fids: one ? undefined : scope, status: status || undefined }, (chunk, read) => {
     if (signal) signal.throwIfAborted();
-    for (const e of chunk) if (matchEntryFilter(e, { qLow, onlyChoices })) ids.push(e.id);
+    const newIds = [];
+    for (const e of chunk) if (matchEntryFilter(e, { qLow, onlyChoices })) newIds.push(e.id);
+    for (const id of newIds) ids.push(id);
+    scanned += read;
+    if (onProgress) onProgress({ scanned, matched: ids.length, newIds });
   });
   if (signal) signal.throwIfAborted();
   return { ids, total: ids.length };
