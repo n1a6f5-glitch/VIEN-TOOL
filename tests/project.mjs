@@ -828,6 +828,57 @@ for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', 
   });
 }
 
+// 花子 and 華子 share a translated name; the second line of 花子 stays untranslated, so reapplying renames it.
+const TXT_SPK = '【花子】\n「一」\n【花子】\n「二」\n【華子】\n「三」\n【Hana】\n「四」\n';
+for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', () => createIdbStore('vien-speaker-' + (++histSeq))]]) {
+  const open = async () => {
+    const st = mk(), p = await P.createProject(st, 'Speaker');
+    await P.addFile(st, p.id, 'b.txt', enc(TXT_SPK));
+    await P.setTranslation(st, (await P.listEntries(st, p.id))[0].id, { tgt: 'Satu' });
+    const state = async () => [(await P.listEntries(st, p.id)).map(e => [e.name, e.src, e.tgtName]), (await st.get('projects', p.id)).glossary];
+    return { st, pid: p.id, state, names: async () => (await P.listEntries(st, p.id)).map(e => e.tgtName) };
+  };
+
+  await t(`${label}: renaming a speaker again reaches every line of that speaker and no other speaker`, async () => {
+    const { st, pid, names } = await open();
+    await P.renameSpeakerGlobally(st, pid, '花子', 'Hanako');
+    await P.renameSpeakerGlobally(st, pid, '華子', 'Hanako');
+    assert.deepEqual(await names(), ['Hanako', 'Hanako', 'Hanako', '']);
+    assert.equal(await P.renameSpeakerGlobally(st, pid, '花子', 'Hana'), 2);
+    assert.deepEqual(await names(), ['Hana', 'Hana', 'Hanako', '']);
+  });
+
+  await t(`${label}: undoing a speaker rename restores names, source text and glossary`, async () => {
+    const { st, pid, state } = await open();
+    const states = [await state()];
+    for (const name of ['Hanako', 'Hana', '']) {
+      await P.renameSpeakerGlobally(st, pid, '花子', name);
+      states.push(await state());
+    }
+    for (let i = 2; i >= 0; i--) {
+      assert.ok(await P.undoApply(st, pid) > 0);
+      assert.deepEqual(await state(), states[i], 'back to step ' + i);
+    }
+    // A term edited after the rename is the user's newer choice.
+    await P.renameSpeakerGlobally(st, pid, '花子', 'Hanako');
+    await P.setGlossary(st, pid, { 花子: 'Hana-chan' });
+    await P.undoApply(st, pid);
+    assert.deepEqual((await st.get('projects', pid)).glossary, { 花子: 'Hana-chan' });
+  });
+
+  await t(`${label}: a rename recorded before the glossary was kept restores the lines only`, async () => {
+    const { st, pid, state, names } = await open();
+    await P.renameSpeakerGlobally(st, pid, '花子', 'Hanako');
+    const [h] = await st.where('history', 'pid', pid);
+    delete h.glossary;
+    await st.put('history', h);
+    const [rows, glossary] = await state();
+    assert.equal(await P.undoApply(st, pid), 2);
+    assert.deepEqual(await names(), ['', '', '', '']);
+    assert.deepEqual(await state(), [rows.map(([n, s]) => [n, s, '']), glossary]);
+  });
+}
+
 await t('ensureMigrated moves a legacy lastUndo into one history item and drops the field', async () => {
   const st = createMemoryStore(), p = await P.createProject(st, 'Legacy');
   await P.addFile(st, p.id, 'b.txt', enc(TXT));

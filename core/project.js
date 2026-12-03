@@ -239,11 +239,11 @@ const byNewest = (a, b) => b.ts - a.ts;
 
 // Ops that push one history item and drop the oldest beyond HISTORY_MAX; callers put them in the same batch as the
 // entry changes so an undo step can never exist without its change (or the other way round).
-async function historyOps(store, pid, { kind, label, items }) {
+async function historyOps(store, pid, { kind, label, items, ...extra }) {
   const rows = (await store.where('history', 'pid', pid)).sort(byNewest);
   // Strictly increasing ts keeps the stack order exact even for operations within the same millisecond.
   const ts = Math.max(Date.now(), rows.length ? rows[0].ts + 1 : 0);
-  const ops = [{ op: 'put', table: 'history', rec: { id: uid(), pid, ts, kind, label, items } }];
+  const ops = [{ op: 'put', table: 'history', rec: { id: uid(), pid, ts, kind, label, items, ...extra } }];
   for (const old of rows.slice(HISTORY_MAX - 1)) ops.push({ op: 'delete', table: 'history', id: old.id });
   return ops;
 }
@@ -1408,9 +1408,14 @@ export async function undoApply(store, pid) {
     }
     upd.push(e);
   }
+  // Steps recorded by older versions have no glossary part. A term edited since the rename keeps the newer value.
+  const g = h.kind === 'speaker' && h.glossary;
+  const undoTerm = !!g && ((p.glossary || {})[g.key] || '') === g.now;
+  if (undoTerm) setTerm(p, g.key, g.was);
   const ops = [...(upd.length ? [{ op: 'putMany', table: 'entries', recs: upd }] : []), ...await fileStatOps(store, fDeltas)];
   ops.push({ op: 'delete', table: 'history', id: h.id });
   await commitEntryOps(store, p, pid, ops);
+  if (undoTerm) await reapplyGlossary(store, pid);
   return upd.length;
 }
 
@@ -1539,18 +1544,42 @@ export async function replaceInTranslations(store, pid, {
   return { replacedEntries: upd.length, occurrences, canUndo: upd.length > 0 };
 }
 
+function setTerm(p, key, value) {
+  p.glossary = p.glossary || {};
+  if (value) p.glossary[key] = value; else delete p.glossary[key];
+}
+
+// Speaker of each given entry as written in its script file: Map(entry id -> name). An entry's own `name` may already be
+// the translated one, which several speakers can share.
+export async function rawSpeakers(store, entries) {
+  const out = new Map(), byFile = new Map();
+  for (const e of entries) {
+    if (!byFile.has(e.fid)) byFile.set(e.fid, []);
+    byFile.get(e.fid).push(e);
+  }
+  for (const [fid, es] of byFile) {
+    const f = await store.get('files', fid);
+    if (!f) continue;
+    const ex = await importScript(f.name, (await getFileBlob(store, f)).bytes, { sg: [], ...importOptsOf(f) });
+    const raw = new Map(ex.lines.map(l => LINE_RE.exec(l)).filter(Boolean).map(m => [m[1], m[2]]));
+    for (const e of es) if (raw.has(e.idx)) out.set(e.id, raw.get(e.idx));
+  }
+  return out;
+}
+
 // Globally set speaker translation across project glossary and all matching entries
 export async function renameSpeakerGlobally(store, pid, rawName, translatedName) {
   if (!rawName) return 0;
   const p = draftProject(await ensureMigrated(store, pid));
   const cleanTgt = (translatedName || "").trim();
-  p.glossary = p.glossary || {};
-  if (cleanTgt) p.glossary[rawName] = cleanTgt;
-  else delete p.glossary[rawName];
+  const was = (p.glossary || {})[rawName] || '';
+  setTerm(p, rawName, cleanTgt);
   const all = await store.where("entries", "pid", pid);
+  const shown = [was, cleanTgt].filter(n => n && n !== rawName);
+  const raw = await rawSpeakers(store, all.filter(e => e.name !== rawName && shown.includes(e.name)));
   const upd = [], items = [];
   for (const e of all) {
-    if (e.name === rawName || (cleanTgt && e.name === cleanTgt)) {
+    if (e.name === rawName || raw.get(e.id) === rawName) {
       if (e.tgtName !== cleanTgt) {
         items.push(undoItem(e));
         e.tgtName = cleanTgt;
@@ -1559,11 +1588,11 @@ export async function renameSpeakerGlobally(store, pid, rawName, translatedName)
     }
   }
   // Glossary and speaker names land together; reapplyGlossary then reads the committed glossary.
-  // The undo step restores the entries' speaker names only; the glossary keeps the new name.
   const ops = [];
   if (upd.length) {
     const label = `Nama pembicara '${clip(rawName)}' → '${clip(cleanTgt)}' (${upd.length} baris)`;
-    ops.push({ op: 'putMany', table: 'entries', recs: upd }, ...await historyOps(store, pid, { kind: 'speaker', label, items }));
+    const glossary = { key: rawName, was, now: cleanTgt };
+    ops.push({ op: 'putMany', table: 'entries', recs: upd }, ...await historyOps(store, pid, { kind: 'speaker', label, items, glossary }));
   }
   await commitWithProject(store, p, ops);
   await reapplyGlossary(store, pid);
