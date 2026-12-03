@@ -1,4 +1,5 @@
-// ui/qc/QcScreen.js — the check screen: QC issues by type, with repairs that can be undone.
+// ui/qc/QcScreen.js — the check screen: QC issues by type, with repairs that can be undone; translations whose source
+// changed; and translations without a line (ui/qc/orphans.js).
 // No props. The scope is S.fid / S.folder, shared with the editor. It scans when there is no current result
 // (ui/qc/qc-cache.js). From 1200px a chosen row opens in a panel next to the list, below that in the editor.
 import { html, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from '../components/preact.js';
@@ -6,15 +7,16 @@ import { Button, EmptyState, Progress, Sheet, VirtualList } from '../components/
 import * as P from '../../core/project.js';
 import { CRIT_TYPES, ISSUE_LABEL } from '../../core/qc.js';
 import { logOut, toast, toastError, withBusy } from '../dom.js';
-import { flushDrafts, forgetSaved } from '../editor/autosave.js';
-import { EntryRow } from '../editor/EntryRow.js';
+import { edit, flushDrafts, forgetSaved } from '../editor/autosave.js';
+import { Changed, EntryRow } from '../editor/EntryRow.js';
 import { FilesPanel, scopeLabel, useFiles } from '../editor/FilesPanel.js';
 import { useMedia } from '../media.js';
 import { navigate } from '../router.js';
-import { ctx, markDataChanged, refreshStats, S } from '../state.js';
+import { ctx, markDataChanged, refreshStats, resolveScopeFids, S } from '../state.js';
 import { useStore } from '../store.js';
 import { t } from '../strings.js';
 import { BatchSheet } from './BatchSheet.js';
+import { OrphanList } from './orphans.js';
 import { currentQc, dropQc, qcSaved, scanQc } from './qc-cache.js';
 
 const PANEL = '(min-width: 1200px)';
@@ -47,6 +49,7 @@ function useEntry(pid, id, dataRev) {
 }
 
 function Row({ row, type, selected, onOpen }) {
+  const save = patch => edit(row.entry, { status: 'draft', ...patch }, { now: true });
   const { entry } = row;
   return html`<div class=${'v-qc-row' + (selected ? ' v-qc-selected' : '')}>
     <button type="button" class="v-qc-open" data-testid="qc-issue" data-gid=${entry.gid} aria-current=${selected ? 'true' : undefined} onClick=${onOpen}>
@@ -55,6 +58,7 @@ function Row({ row, type, selected, onOpen }) {
       <span>${entry.tgt}</span>
       <span class="v-qc-desc">${row.issues.filter(i => i.type === type).map(i => i.desc).join(' ')}</span>
     </button>
+    ${type === 'changed' ? html`<div class="v-qc-changed"><${Changed} entry=${entry} onOk=${() => save({ reviewed: true })} onRevise=${() => { save(); onOpen(); }} /></div>` : null}
   </div>`;
 }
 
@@ -71,6 +75,8 @@ function Screen({ pid }) {
   const [filesOpen, setFilesOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
   const [undo, setUndo] = useState(null);
+  const [orphans, setOrphans] = useState([]);
+  const [discarded, onDiscarded] = useReducer(x => x + 1, 0);
   const scan = useRef(null);
   const api = useRef(null);
 
@@ -94,17 +100,28 @@ function Screen({ pid }) {
     return () => { live = false; };
   }, [pid, dataRev]);
 
+  useEffect(() => {
+    let live = true;
+    P.listOrphans(ctx.store, pid).then(list => {
+      const fids = resolveScopeFids(files);
+      if (live) setOrphans(fids ? list.filter(o => fids.includes(o.fid)) : list);
+    }, err => toastError(t('qc.group.orphan'), err));
+    return () => { live = false; };
+  }, [pid, dataRev, files, run, discarded]);
+
   useEffect(() => () => { flushDrafts(); }, []);
 
   const qc = currentQc(pid);
   const byType = useMemo(() => {
     const out = Object.fromEntries(TYPES.map(k => [k, []]));
     if (qc) for (const r of qc.issues) for (const k of new Set(r.issues.map(i => i.type))) if (out[k]) out[k].push(r);
+    out.changed = qc ? qc.changed : [];
     return out;
-  }, [qc && qc.issues]);
-  const groups = TYPES.map(id => ({ id, label: ISSUE_LABEL[id], count: qc ? byType[id].length : null }));
-  const type = group || (groups.find(g => g.count) || groups[0]).id;
-  const rows = byType[type];
+  }, [qc && qc.issues, qc && qc.changed]);
+  const groups = [...TYPES, 'changed'].map(id => ({ id, label: ISSUE_LABEL[id] || t('qc.group.' + id), count: qc ? byType[id].length : null }));
+  groups.push({ id: 'orphan', label: t('qc.group.orphan'), count: orphans.length });
+  const type = group || ((qc && groups.find(g => g.count)) || groups[0]).id;
+  const rows = byType[type] || [];
   const entry = useEntry(pid, panel ? sel : '', dataRev);
 
   // Back from the editor: show the row that was opened.
@@ -143,7 +160,9 @@ function Screen({ pid }) {
   const onScope = patch => { Object.assign(S, patch); setFilesOpen(false); rerun(); };
 
   let body;
-  if (progress) {
+  if (type === 'orphan') {
+    body = orphans.length ? html`<${OrphanList} pid=${pid} orphans=${orphans} files=${files} onDiscarded=${onDiscarded} />` : html`<${EmptyState} icon="done" title=${t('qc.clean')} />`;
+  } else if (progress) {
     body = html`<div class="v-card v-stack" data-testid="qc-progress">
       <${Progress} value=${progress.done} max=${progress.total || 1} showLabel label=${t('qc.scanning', progress)} />
       <div><${Button} onClick=${() => scan.current && scan.current.abort()} data-testid="qc-cancel">${t('qc.cancel')}</${Button}></div>

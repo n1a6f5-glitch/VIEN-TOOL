@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createMemoryStore, createIdbStore } from '../core/db.js';
 import * as P from '../core/project.js';
 import { glossaryRules } from '../core/qc.js';
-import { checkEntry } from '../core/services/review.js';
+import { checkEntry, listChangedSource } from '../core/services/review.js';
 
 let pass = 0, fail = 0;
 const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('FAIL  ' + n + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 6).join('\n     ')); } };
@@ -31,6 +31,20 @@ for (const [label, make] of [['memory', () => createMemoryStore()], ['indexeddb'
     const all = await P.qcRun(st, 'p1');
     assert.deepEqual(mine, all);
     assert.deepEqual([...new Set(all.flatMap(r => r.issues.map(i => i.type)))].sort(), ['br', 'gls', 'jepang', 'tag', 'tag_malformed']);
+  });
+
+  await t(`[${label}] listChangedSource: every status, gid order, file scope, abort`, async () => {
+    const st = make();
+    await project(st);
+    for (const [n, status] of [[20, 'flag'], [2, 'done'], [11, 'todo'], [5, 'draft']]) {
+      await st.put('entries', { ...(await st.get('entries', 'e' + n)), srcWas: 'lama', status });
+    }
+    const gids = async opts => (await listChangedSource(st, 'p1', opts)).map(e => e.gid);
+    assert.deepEqual(await gids(), [2, 5, 11, 20]);
+    assert.deepEqual(await gids({ fids: ['f1'] }), [11]);
+    assert.deepEqual(await gids({ fids: ['f0', 'f2'] }), [2, 5, 20]);
+    assert.deepEqual(await gids({ fids: [] }), []);
+    await assert.rejects(() => listChangedSource(st, 'p1', { signal: AbortSignal.abort() }), { name: 'AbortError' });
   });
 }
 

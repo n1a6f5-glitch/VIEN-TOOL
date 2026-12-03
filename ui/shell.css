@@ -268,6 +268,9 @@ tbody td { border-bottom-color: var(--v-line); }
 .v-qc-selected { box-shadow: inset 3px 0 0 var(--v-accent); background: var(--v-surface-2); }
 .v-qc-open { display: grid; gap: var(--v-s1); width: 100%; min-height: var(--v-touch); padding: var(--v-row-pad); text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
 .v-qc-desc { color: var(--v-flag-text); font-size: var(--v-fs-12); overflow-wrap: anywhere; }
+.v-qc-changed { padding: 0 var(--v-row-pad) var(--v-row-pad); }
+.v-qc-orphan { display: grid; gap: var(--v-s1); padding: var(--v-row-pad); overflow-wrap: anywhere; }
+.v-qc-quote { margin: var(--v-s1) 0 0; padding: var(--v-s2) var(--v-s3); border-left: 3px solid var(--v-line-strong); background: var(--v-surface-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .v-qc-panel { display: flex; flex: 0 0 360px; flex-direction: column; gap: var(--v-s3); min-width: 0; overflow: auto; }
 .v-qc-panel .v-entry { flex: none; }
 .v-qc-panel .v-entry-main { grid-template-columns: minmax(0, 1fr); }

@@ -73,6 +73,7 @@ const SHELL = [
   './ui/prefs.js',
   './ui/qc/BatchSheet.js',
   './ui/qc/QcScreen.js',
+  './ui/qc/orphans.js',
   './ui/qc/qc-cache.js',
   './ui/repack.js',
   './ui/router.js',

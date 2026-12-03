@@ -9,3 +9,17 @@ export function checkEntry(entry, rules) {
     .filter(x => x.type !== 'overflow' && x.type !== 'quote');
   return issues.length ? { entry, issues, critical: issues.some(x => CRIT_TYPES.includes(x.type)) } : null;
 }
+
+// Entries whose source changed since they were translated (srcWas), in gid order. Aborting rejects.
+// fids: file ids to look in; leave out for the whole project.
+export async function listChangedSource(store, pid, { fids, signal } = {}) {
+  const out = [];
+  // scanEntries reads an empty list as "no filter".
+  if (fids && !fids.length) return out;
+  await store.scanEntries(pid, fids && fids.length === 1 ? { fid: fids[0] } : { fids }, chunk => {
+    if (signal) signal.throwIfAborted();
+    for (const e of chunk) if (e.srcWas !== undefined) out.push(e);
+  });
+  if (signal) signal.throwIfAborted();
+  return out;
+}

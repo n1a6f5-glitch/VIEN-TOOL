@@ -43,7 +43,8 @@ function Meter({ entry, text }) {
   </div>`;
 }
 
-function Changed({ entry, onOk, onRevise }) {
+// How the source changed since it was translated, with the two answers.
+export function Changed({ entry, onOk, onRevise }) {
   const d = diffText(entry.srcWas, entry.src);
   return html`<div class="v-entry-note" data-testid="editor-srcwas">
     <${Icon} name="warn" size="sm" /><span>${t('editor.srcWas')}</span>

@@ -290,6 +290,66 @@ await t('AI batch: export respects filter and range, the answer is applied and c
   await countIs('jepang', 1);
 });
 
+await t('changed source: accepting removes the row, revising keeps it and opens it', async () => {
+  const was = { srcWas: '古い', status: 'flag', note: 'sumber berubah, periksa ulang' };
+  await seed([['一', 'satu', was], ['二', 'dua', was], ['三', 'tiga']]);
+  await openQc();
+  await countIs('changed', 2);
+  await pg.click(tid('qc-group-changed'));
+  const row = gid => pg.locator('.v-qc-row', { has: issue(gid) });
+  await row(1).locator(tid('editor-src-ok')).click();
+  await countIs('changed', 1);
+  const a = await entryOf(1);
+  assert(a.status === 'draft' && !('srcWas' in a) && a.tgt === 'satu', JSON.stringify(a));
+  await row(2).locator(tid('editor-src-revise')).click();
+  await pg.locator(`${tid('qc-panel')} ${tid('editor-row')}[data-gid="2"]`).waitFor();
+  await waitAsync(pg, async () => {
+    const P = await import('/core/project.js');
+    const { ctx } = await import('/ui/state.js');
+    return (await P.listEntries(ctx.store, ctx.proj.id))[1].status === 'draft';
+  });
+  assert((await entryOf(2)).srcWas === '古い' && await groupCount('changed') === '1', 'revise dropped the row');
+});
+
+await t('orphans: attaching moves the translation; overwriting and discarding first show what is lost', async () => {
+  const orphan = (gid, tgt) => ({ gid, src: '古い行' + gid, tgt });
+  await seed([['一', ''], ['二', 'isi lama'], ['三', ''], ['別', 'b', { file: 1 }]], [orphan(1, 'yatim satu'), orphan(2, 'yatim dua'), orphan(3, 'yatim tiga')]);
+  await openQc();
+  await countIs('orphan', 3);
+  await pg.click(tid('qc-group-orphan'));
+  const at = text => pg.locator(tid('orphan'), { hasText: text });
+  const target = gid => pg.locator(`${tid('orphan-target')}[data-gid="${gid}"]`);
+
+  await at('yatim satu').locator(tid('orphan-attach')).click();
+  await target(1).waitFor();
+  assert(await target(4).count() === 0, 'rows of another file are offered');
+  await pg.fill(tid('orphan-search'), '三');
+  await target(1).waitFor({ state: 'detached' });
+  await target(3).click();
+  await countIs('orphan', 2);
+  const e = await entryOf(3);
+  assert(e.tgt === 'yatim satu' && e.status === 'draft', JSON.stringify(e));
+
+  await at('yatim dua').locator(tid('orphan-attach')).click();
+  await target(2).click();
+  const box = pg.locator(tid('orphan-overwrite'));
+  await box.locator(tid('orphan-lost')).waitFor();
+  assert(await box.locator(tid('orphan-lost')).textContent() === 'isi lama' && await box.locator(tid('orphan-new')).textContent() === 'yatim dua', 'texts');
+  assert((await entryOf(2)).tgt === 'isi lama' && await groupCount('orphan') === '2', 'written before confirming');
+  await pg.click(tid('orphan-overwrite-ok'));
+  await countIs('orphan', 1);
+  assert((await entryOf(2)).tgt === 'yatim dua', 'not attached');
+
+  const ask = pg.locator(tid('orphan-confirm'));
+  await at('yatim tiga').locator(tid('orphan-discard')).click();
+  assert(await ask.locator(tid('orphan-lost')).textContent() === 'yatim tiga', 'text not shown');
+  await pg.click(tid('orphan-discard-no'));
+  assert(await groupCount('orphan') === '1', 'discarded without confirmation');
+  await at('yatim tiga').locator(tid('orphan-discard')).click();
+  await pg.click(tid('orphan-discard-ok'));
+  await countIs('orphan', 0);
+});
+
 await t('no page errors', async () => { assert(!errors.length, errors.join(' | ')); });
 
 await b.close();

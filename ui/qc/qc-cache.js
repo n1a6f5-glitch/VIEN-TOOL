@@ -1,5 +1,5 @@
 // ui/qc/qc-cache.js — the last QC result, kept up to date while rows are saved.
-//   currentQc(pid)      { issues, … } when it matches the database and the current scope (S.fid / S.folder), else null
+//   currentQc(pid)      { issues, changed } when it matches the database and the current scope (S.fid / S.folder), else null
 //   scanQc(pid, opts)   runs QC for the current scope; opts { signal, onProgress({ done, total }) }. Rejects when aborted,
 //                       so a partial result is never kept
 //   qcSaved(entries)    these entries were written; call right after markQcDirty() or markDataChanged()
@@ -7,7 +7,7 @@
 // Every other write only raises ctx.qcRev, which makes the result stale. appStore.qcStamp changes with the result.
 import * as P from '../../core/project.js';
 import { glossaryRules } from '../../core/qc.js';
-import { checkEntry } from '../../core/services/review.js';
+import { checkEntry, listChangedSource } from '../../core/services/review.js';
 import { ctx, resolveScopeFids, S, sanitizeScope } from '../state.js';
 import { appStore } from '../store.js';
 
@@ -16,6 +16,7 @@ let cur = null;
 let run = null;
 
 const scopeKey = () => JSON.stringify([S.fid, S.folder]);
+const changedRow = e => (e.srcWas === undefined ? null : { entry: e, issues: [] });
 const byGid = (a, b) => a.entry.gid - b.entry.gid;
 
 function publish() {
@@ -32,6 +33,7 @@ function recheck(c, entries) {
   const mine = entries.filter(e => !c.fids || c.fids.has(e.fid));
   if (!mine.length) return;
   c.issues = replaceRows(c.issues, mine, e => checkEntry(e, c.rules));
+  c.changed = replaceRows(c.changed, mine, changedRow);
 }
 
 export const currentQc = pid => (cur && cur.pid === pid && cur.rev === ctx.qcRev && cur.scope === scopeKey() ? cur : null);
@@ -77,8 +79,9 @@ export async function scanQc(pid, { signal, onProgress }) {
       issues = issues.concat(found);
       if (f) before += f.stats.total;
     }
+    const changed = (await listChangedSource(ctx.store, pid, { fids: fids || undefined, signal })).map(changedRow);
     if (r.rev === ctx.qcRev) {
-      cur = { pid, rev: r.rev, scope, fids: fids && new Set(fids), rules: glossaryRules(glossary), issues: issues.sort(byGid) };
+      cur = { pid, rev: r.rev, scope, fids: fids && new Set(fids), rules: glossaryRules(glossary), issues: issues.sort(byGid), changed };
       recheck(cur, [...r.late.values()]);
       publish();
       return cur;
