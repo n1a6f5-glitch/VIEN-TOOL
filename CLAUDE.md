@@ -13,6 +13,7 @@ Konteks tetap untuk setiap sesi. Baca sampai habis sebelum menyentuh kode. Renca
 ## Aturan GitHub (gh CLI terpasang dan terautentikasi)
 
 - **Boleh tanpa tanya:** push cabang kerja (`git push -u origin <cabang>`, bukan `main`); membuka PR dengan `gh pr create --base main` (body diakhiri baris atribusi); memantau CI dengan `gh pr checks --watch` dan, bila gagal, `gh run view --log-failed`; lalu melaporkan hasil CI (lulus/gagal dan ringkasan penyebab).
+- PR fase dibuka sebagai draf setelah butir pertama di-push agar CI jalan; ditandai siap-review di butir terakhir.
 - **Dilarang kecuali pemilik memerintahkannya secara eksplisit di pesan itu juga:** push langsung ke `main`, `gh pr merge`, membuat tag atau release (`git tag`, `gh release`), force push (`--force`, `--force-with-lease`), dan menghapus cabang jauh. Izin di pesan sebelumnya tidak berlaku untuk pesan berikutnya.
 - Jangan mengubah workflow deploy kecuali prompt memintanya.
 
