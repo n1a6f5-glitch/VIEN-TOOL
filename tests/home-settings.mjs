@@ -151,6 +151,21 @@ await t('Pengaturan saves each change at once and says "Tersimpan"', async () =>
   assert(await pg.evaluate(async () => (await import('/ui/state.js')).getEnginePrefs().txtHint) === 'artemis', 'getEnginePrefs');
 });
 
+await t('Pengaturan: a value being typed survives the redraw after an earlier change was saved', async () => {
+  await pg.selectOption(`select${tid('settings-quote')}`, 'ascii');
+  await pg.waitForSelector(tid('settings-saved') + ':has-text("Tersimpan")');
+  const size = pg.locator(`input${tid('settings-batch-size')}`);
+  await size.fill('120');
+  // The notice disappears after a while, which draws the screen again.
+  await pg.waitForFunction(x => !(document.querySelector(x) || {}).textContent?.includes('Tersimpan'), tid('settings-saved'));
+  assert(await size.inputValue() === '120', 'typed value replaced by ' + await size.inputValue());
+  await size.press('Tab');
+  await waitAsync(pg, async () => {
+    const { ctx } = await import('/ui/state.js');
+    return (await ctx.store.get('projects', ctx.proj.id)).settings.batchSize === 120;
+  });
+});
+
 await t('Pengaturan: rename shows in the header; theme, density and script size apply to the page', async () => {
   await pg.fill(`input${tid('settings-name')}`, 'Novel Uji');
   await pg.locator(`input${tid('settings-name')}`).press('Tab');
