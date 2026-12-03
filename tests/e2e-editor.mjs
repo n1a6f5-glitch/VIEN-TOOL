@@ -523,6 +523,53 @@ await t('narrow screen: columns stack and the page does not scroll sideways', as
   assert(r.stacked && !r.wide, JSON.stringify(r));
 });
 
+await t('phone: a tap opens the focus sheet; type, move, finish; it stays above the on-screen keyboard', async () => {
+  const phone = await b.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const ph = await phone.newPage();
+  ph.on('pageerror', e => errors.push(String(e)));
+  await ph.goto(base + '#/beranda');
+  await ph.waitForSelector(tid('home-import'));
+  await ph.evaluate(async () => {
+    const P = await import('/core/project.js');
+    const { ctx } = await import('/ui/state.js');
+    await P.addFile(ctx.store, ctx.proj.id, 'a.ks', new TextEncoder().encode('*start\n' + Array.from({ length: 6 }, (_, i) => `「行${i}」[l][r]`).join('\n')), {});
+    location.hash = '#/editor-baru';
+  });
+  const sheet = ph.locator(`${tid('editor-focus')}[open]`), field = sheet.locator(tid('editor-tl'));
+  const at = gid => sheet.locator(`${tid('editor-row')}[data-gid="${gid}"]`).waitFor();
+  await ph.locator(`${tid('editor-row')}[data-gid="2"] ${tid('editor-tl')}`).tap();
+  await at(2);
+  await sheet.locator(tid('editor-context')).nth(2).waitFor();
+  assert(JSON.stringify(await sheet.locator(tid('editor-context')).evaluateAll(els => els.map(e => +e.dataset.gid))) === '[1,3,4]', 'context');
+  const size = l => l.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  assert(await size(field) > await size(ph.locator(`${tid('editor-list')} ${tid('editor-tl')}`).first()), 'text is not larger');
+  await field.fill('Dua');
+  await ph.tap(tid('editor-focus-next'));
+  await at(3);
+  await ph.waitForFunction(() => document.activeElement.matches('[data-focus-sheet] [data-testid="editor-tl"]'));
+  await field.fill('Tiga');
+  await ph.tap(tid('editor-focus-done'));
+  await at(4);
+  await ph.tap(tid('editor-focus-prev'));
+  await at(3);
+  await waitAsync(ph, async () => {
+    const P = await import('/core/project.js');
+    const { ctx } = await import('/ui/state.js');
+    return (await P.listEntries(ctx.store, ctx.proj.id)).slice(1, 3).map(e => e.tgt + ':' + e.status).join() === 'Dua:draft,Tiga:done';
+  });
+  // The on-screen keyboard shrinks the visual viewport, not the page.
+  await ph.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 380 });
+    visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await ph.waitForFunction(() => document.querySelector('[data-testid="editor-focus"]').getBoundingClientRect().bottom <= 381);
+  const r = await ph.evaluate(() => ['[data-focus-sheet] [data-testid="editor-tl"]', '[data-testid="editor-focus-done"]'].map(x => document.querySelector(x).getBoundingClientRect().bottom));
+  assert(r.every(y => y <= 381), 'hidden behind the keyboard: ' + r);
+  await sheet.locator('.v-modal-head button').tap();
+  await sheet.waitFor({ state: 'detached' });
+  await phone.close();
+});
+
 await t('import, translate and finish a script with the keyboard alone', async () => {
   await pg.setViewportSize({ width: 1280, height: 800 });
   await pg.evaluate(async () => {

@@ -14,6 +14,7 @@ import { isFiltered, openSource, scriptContext } from './entry-source.js';
 import { EntryRow } from './EntryRow.js';
 import { FilesPanel, scopeLabel, useFiles } from './FilesPanel.js';
 import { FilterBar } from './FilterBar.js';
+import { FocusSheet } from './FocusSheet.js';
 import { closeIndex, openIndex } from './search-cache.js';
 import { shortcutOf, ShortcutHelp } from './shortcuts.js';
 
@@ -22,6 +23,7 @@ const CONTEXT_DELAY = 150;
 // Results of a running search are added to the list at most this often.
 const PARTIAL_DELAY = 100;
 const PANEL = '(min-width: 1200px)';
+const PHONE = '(max-width: 899.98px) and (pointer: coarse)';
 
 const sameFilter = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -47,6 +49,8 @@ function List({ pid }) {
   const [filesOpen, setFilesOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const panel = useMedia(PANEL);
+  const phone = useMedia(PHONE);
+  const [sheetAt, setSheetAt] = useState(-1);
   const [active, setActive] = useState(null);
   const [context, setContext] = useState(null);
   const [focusAt, setFocusAt] = useState(-1);
@@ -156,6 +160,7 @@ function List({ pid }) {
   const onPick = patch => { setFilesOpen(false); onFilter(patch); };
   const goTo = (index, missing) => {
     if (index < 0) { toast(missing); return; }
+    if (phone) { sheetMove(index); return; }
     // One row of room above, so the context lines before the target are visible.
     api.current.scrollToIndex(index - 1);
     setFocusAt(index);
@@ -172,6 +177,22 @@ function List({ pid }) {
     await flushDrafts();
     const next = await src.nextTodo(index, ['todo', 'draft']);
     if (next < 0) toast(t('editor.noPending')); else moveTo(next);
+  };
+  const openSheet = async index => {
+    if (index < 0 || index >= src.items.length) { toast(t('editor.lastRow')); return; }
+    const entry = await src.get(index);
+    if (!entry) return;
+    activeIndex.current = index;
+    setActive(entry);
+    setSheetAt(index);
+    setFocusAt(index);
+  };
+  const sheetMove = index => openSheet(index).catch(err => toastError(t('editor.list'), err));
+  const closeSheet = () => {
+    api.current.scrollToIndex(sheetAt);
+    setSheetAt(-1);
+    setFocusAt(-1);
+    flushDrafts();
   };
   const onKey = e => {
     const key = shortcutOf(e);
@@ -195,9 +216,12 @@ function List({ pid }) {
   const renderItem = (_, i) => {
     const entry = src.at(i);
     if (!entry) return html`<div class="v-entry" aria-busy="true"></div>`;
-    return html`<${EntryRow} key=${entry.id} entry=${entry} context=${context && active.id === entry.id && context.id === entry.id ? context : null}
-      wantFocus=${focusAt === i} onFocused=${onFocused} onActivate=${e => { activeIndex.current = i; setActive(e); }} />`;
+    if (phone) return html`<${EntryRow} key=${entry.id} entry=${entry} context=${null} onOpen=${() => sheetMove(i)} />`;
+    return row(entry, i);
   };
+  const row = (entry, i) => html`<${EntryRow} key=${entry.id} entry=${entry} context=${context && active.id === entry.id && context.id === entry.id ? context : null}
+    wantFocus=${focusAt === i} onFocused=${onFocused} onActivate=${e => { activeIndex.current = i; setActive(e); }} />`;
+  const inSheet = phone && sheetAt >= 0 ? active : null;
 
   const n = src.items.length;
   const count = searching ? t('editor.searching', searching) : t(isFiltered(src.filter) ? 'editor.results' : 'editor.count', { n });
@@ -207,6 +231,10 @@ function List({ pid }) {
       <${FilesPanel} pid=${pid} onPick=${onPick} />
     </${Sheet}>`}
   <div class="v-editor" data-testid="editor" onKeyDown=${onKey}>
+    <${FocusSheet} open=${!!inSheet} gid=${inSheet ? inSheet.gid : ''} onClose=${closeSheet} onPrev=${() => sheetMove(sheetAt - 1)} onNext=${() => sheetMove(sheetAt + 1)}
+      onDone=${() => { edit(inSheet, { status: 'done' }, { now: true }); sheetMove(sheetAt + 1); }}>
+      ${inSheet ? row(inSheet, sheetAt) : null}
+    </${FocusSheet}>
     <${ShortcutHelp} open=${helpOpen} onClose=${() => setHelpOpen(false)} />
     <${FilterBar} pid=${pid} onFilter=${onFilter} onTyping=${() => loading.current.abort()} />
     <div class="v-editor-bar">

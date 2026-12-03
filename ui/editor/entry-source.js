@@ -86,6 +86,8 @@ function makeSource(store, pid, filter, fixed, list) {
     set items(v) { items = v; scope = { ids: v }; },
     filter,
     at: i => rows[i - from],
+    // One row, also outside the loaded window.
+    async get(i) { return rows[i - from] || (await read(i, 1))[0]; },
     // Makes rows first..last available; resolves to true when new rows were read. While one read runs, only the
     // latest request is remembered, so fast scrolling does not queue up reads for rows already passed.
     async load(first, last) {

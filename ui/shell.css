@@ -236,6 +236,13 @@ tbody td { border-bottom-color: var(--v-line); }
 .v-entry-diff ins { font-weight: 700; }
 /* Mouse users get small chips inside the text; touch keeps the full target size. */
 @media (pointer: fine) { .v-entry .v-tag-btn { min-height: 24px; min-width: 24px; padding: 0 6px; font-size: var(--v-fs-12); } }
+.v-sheet[data-focus-sheet] { inset: var(--v-vv-top, 0) 0 auto 0; height: var(--v-vv-height, 100dvh); max-height: none; }
+.v-sheet[data-focus-sheet] .v-modal-panel { height: 100%; max-height: none; border-radius: 0; }
+.v-sheet[data-focus-sheet] .v-modal-body { padding: 0; }
+.v-sheet[data-focus-sheet] .v-entry { border: 0; }
+.v-sheet[data-focus-sheet] .v-entry-src, .v-sheet[data-focus-sheet] .v-entry-tl { font-size: calc(var(--v-fs-script) * 1.25); }
+.v-sheet[data-focus-sheet] .v-modal-foot { flex-wrap: nowrap; padding: var(--v-s2); }
+.v-sheet[data-focus-sheet] .v-modal-foot .v-btn { flex: 1 1 auto; padding: 0 var(--v-s2); }
 .v-keys { display: grid; gap: var(--v-s3); margin: 0; }
 .v-keys dd { margin: var(--v-s1) 0 0; }
 .v-keys kbd { padding: 2px 6px; border: 1px solid var(--v-line-strong); border-radius: 4px; font: var(--v-fs-12) var(--v-font-mono); }

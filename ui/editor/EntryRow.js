@@ -4,6 +4,7 @@
 //   context     { before, after } neighbouring script lines, shown read-only around the active row; or null
 //   wantFocus   true → the textarea takes focus once; onFocused() is called afterwards
 //   onActivate  (entry) => void — the user started editing this row
+//   onOpen      optional; a tap opens the row elsewhere (phones), so its text field does not bring up the keyboard
 // A save re-renders this row only; the list does not take part in it.
 import { html, useEffect, useLayoutEffect, useReducer, useRef, useState } from '../components/preact.js';
 import { Button, Icon, StatusBadge, STATUSES, TagChip } from '../components/index.js';
@@ -72,7 +73,7 @@ function SaveState({ id, draft }) {
   </span>`;
 }
 
-export function EntryRow({ entry: loaded, context, wantFocus, onFocused, onActivate }) {
+export function EntryRow({ entry: loaded, context, wantFocus, onFocused, onActivate, onOpen }) {
   const [, bump] = useReducer(x => x + 1, 0);
   const id = loaded.id;
   useEffect(() => subscribe(id, bump), [id]);
@@ -113,7 +114,8 @@ export function EntryRow({ entry: loaded, context, wantFocus, onFocused, onActiv
 
   const gid = '#' + entry.gid;
   const flush = () => { setTyped(null); if (draftOf(id) && draftOf(id).state === 'typing') save(id); };
-  const activate = () => onActivate(entry);
+  const activate = onOpen ? undefined : () => onActivate(entry);
+  const open = onOpen && (e => { if (!e.target.closest('button, select, input')) onOpen(); });
 
   const tags = tagUse(entry.src, tgt);
   // insertText goes through the browser's own editing, so it can be undone with Ctrl+Z and fires `input`.
@@ -141,7 +143,7 @@ export function EntryRow({ entry: loaded, context, wantFocus, onFocused, onActiv
 
   return html`<div class=${`v-entry v-entry-${status}`} data-testid="editor-row" data-gid=${entry.gid}>
     ${context ? context.before.map(e => html`<${ContextLine} key=${e.id} entry=${e} />`) : null}
-    <div class="v-entry-main" ref=${main}>
+    <div class="v-entry-main" ref=${main} onClick=${open}>
       <div class="v-entry-col">
         <div class="v-entry-meta">
           <span class="v-muted v-entry-gid">${gid}</span>
@@ -153,7 +155,7 @@ export function EntryRow({ entry: loaded, context, wantFocus, onFocused, onActiv
       </div>
       <div class="v-entry-col">
         <textarea ref=${ta} rows="2" class="v-input v-textarea v-script v-entry-tl" data-testid="editor-tl" value=${tgt}
-          aria-label=${t('editor.tl', { gid })} placeholder=${t('editor.tlPlaceholder')} onFocus=${activate} onBlur=${flush} onKeyDown=${onKey}
+          aria-label=${t('editor.tl', { gid })} placeholder=${t('editor.tlPlaceholder')} readOnly=${!!onOpen} onFocus=${activate} onBlur=${flush} onKeyDown=${onKey}
           onInput=${e => { setTyped(e.target.value); edit(entry, { tgt: e.target.value }); }}></textarea>
         ${tags.extra.length ? html`<div class="v-entry-note" data-testid="editor-extra-tags"><${Icon} name="warn" size="sm" />
           <span>${t('editor.extraTags', { tags: tags.extra.map(x => `<${x}>`).join(' ') })}</span></div>` : null}
