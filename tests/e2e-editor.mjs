@@ -24,7 +24,7 @@ const assert = (ok, msg) => { if (!ok) throw new Error(msg); };
 const tid = id => `[data-testid="${id}"]`;
 
 const b = await chromium.launch();
-const bctx = await b.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+const bctx = await b.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
 const pg = await bctx.newPage();
 const errors = [];
 pg.on('pageerror', e => errors.push(String(e)));
@@ -170,6 +170,49 @@ await t('recovery: database changed since → database kept, draft text in the L
   await pg.waitForFunction(async () => (await import('/ui/store.js')).appStore.get().log.includes('Draf usang'));
   assert((await entryOf(6)).tgt === 'Dipulihkan', 'database overwritten');
   assert(await journal() === '{}', 'journal kept');
+});
+
+const openLog = async () => { await pg.click(tid('log-open')); await pg.waitForSelector(`${tid('log-sheet')}[open]`); };
+const closeLog = async () => { await pg.keyboard.press('Escape'); await pg.waitForSelector(`${tid('log-sheet')}[open]`, { state: 'detached' }); };
+const lostTexts = () => pg.locator(`${tid('lost-draft')} .v-lost-text`).allTextContents();
+
+await t('lost drafts: a conflict and a missing row stay listed after reloads; copy and delete work', async () => {
+  // The previous test left "Draf usang" behind. This draft belongs to a row that no longer exists.
+  await pg.evaluate(async () => {
+    const { ctx } = await import('/ui/state.js');
+    localStorage.setItem('vien.editorDrafts', JSON.stringify({
+      hilang: { pid: ctx.proj.id, id: 'hilang', gid: 77, base: { tgt: '', tgtName: '' }, patch: { tgt: 'Baris hilang' }, ts: Date.now() }
+    }));
+  });
+  await reload();
+  await toastHas('1 terjemahan tidak bisa dipulihkan');
+  await pg.waitForSelector('.v-log-dot');
+  await reload();
+  await openLog();
+  assert(JSON.stringify(await lostTexts()) === JSON.stringify(['Baris hilang', 'Draf usang']), JSON.stringify(await lostTexts()));
+  assert((await pg.locator(tid('lost-draft')).first().textContent()).includes('#77'), 'row number missing');
+  await pg.locator(tid('lost-copy')).first().click();
+  await pg.waitForFunction(async () => await navigator.clipboard.readText() === 'Baris hilang');
+  await pg.locator(tid('lost-delete')).first().click();
+  assert(JSON.stringify(await lostTexts()) === '["Draf usang"]', 'delete removed the wrong item');
+  await closeLog();
+  await reload();
+  await openLog();
+  assert(JSON.stringify(await lostTexts()) === '["Draf usang"]', 'delete did not last');
+  await closeLog();
+});
+
+await t('lost drafts: at most 50 are kept, oldest dropped first', async () => {
+  await pg.evaluate(async () => {
+    const { ctx } = await import('/ui/state.js');
+    localStorage.setItem('vien.editorDraftsLost', '[]');
+    localStorage.setItem('vien.editorDrafts', JSON.stringify(Object.fromEntries(Array.from({ length: 53 }, (_, i) => ['x' + i,
+      { pid: ctx.proj.id, id: 'x' + i, gid: i + 1, base: { tgt: '', tgtName: '' }, patch: { tgt: 'Teks ' + i }, ts: 1000 + i }]))));
+  });
+  await reload();
+  const list = await pg.evaluate(() => JSON.parse(localStorage.getItem('vien.editorDraftsLost')));
+  assert(list.length === 50 && list[0].text === 'Teks 3' && list[49].text === 'Teks 52', `${list.length} ${list[0].text}`);
+  await pg.evaluate(() => localStorage.removeItem('vien.editorDraftsLost'));
 });
 
 await t('recovery: draft of a deleted project is dropped', async () => {

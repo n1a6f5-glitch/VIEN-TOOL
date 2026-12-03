@@ -59,6 +59,7 @@ const SHELL = [
   './ui/editor/EntryRow.js',
   './ui/editor/autosave.js',
   './ui/editor/entry-source.js',
+  './ui/editor/lost-drafts.js',
   './ui/extract.js',
   './ui/modal.js',
   './ui/prefs.js',

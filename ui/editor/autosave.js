@@ -10,7 +10,9 @@
 import * as P from '../../core/project.js';
 import { lsGet, lsSet, logOut, setBeforeBusy, toast } from '../dom.js';
 import { ctx, markQcDirty, refreshStats } from '../state.js';
+import { showToast } from '../components/toast.js';
 import { t } from '../strings.js';
+import { addLostDraft } from './lost-drafts.js';
 
 const DELAY = 700;
 const KEY = 'vien.editorDrafts';
@@ -66,7 +68,7 @@ function writeJournal(id, rec) {
   lsSet(KEY, JSON.stringify(all));
 }
 
-const journal = d => writeJournal(d.id, { pid: d.pid, id: d.id, base: d.base, patch: { ...d.sent, ...d.patch }, ts: Date.now() });
+const journal = d => writeJournal(d.id, { pid: d.pid, id: d.id, gid: d.gid, base: d.base, patch: { ...d.sent, ...d.patch }, ts: Date.now() });
 
 async function readEntry(pid, id) {
   const { rows } = await P.getEntryWindow(ctx.store, pid, { ids: [id], count: 1, context: 0 });
@@ -77,7 +79,7 @@ async function readEntry(pid, id) {
 export function edit(entry, patch, { now = false } = {}) {
   let d = drafts.get(entry.id);
   if (!d) {
-    d = { id: entry.id, pid: entry.pid, base: textOf(current(entry)), patch: {}, sent: null, state: 'typing', timer: 0 };
+    d = { id: entry.id, pid: entry.pid, gid: entry.gid, base: textOf(current(entry)), patch: {}, sent: null, state: 'typing', timer: 0 };
     drafts.set(d.id, d);
   }
   Object.assign(d.patch, patch);
@@ -136,6 +138,7 @@ export function flushDrafts() {
 }
 
 // ── Startup ──
+// → 'saved' (applied now), 'lost' (kept in the lost-drafts list), or '' (nothing left to do)
 async function recoverOne(d) {
   const cur = await readEntry(d.pid, d.id);
   const now = cur && textOf(cur);
@@ -143,26 +146,30 @@ async function recoverOne(d) {
   const want = { ...d.base, ...patch };
   const changesText = !sameText(textOf(want), d.base);
   // The save did finish; only its journal entry was left behind.
-  if (cur && changesText && sameText(now, { tgt: P.fixTagSpacing(want.tgt), tgtName: want.tgtName || '' })) return false;
+  if (cur && changesText && sameText(now, { tgt: P.fixTagSpacing(want.tgt), tgtName: want.tgtName || '' })) return '';
   if (cur && sameText(now, d.base)) {
     await P.setTranslation(ctx.store, d.id, patch);
-    return true;
+    return 'saved';
   }
-  if (changesText) {
-    logOut('[ERR] ' + t('editor.draftConflict', { row: cur ? '#' + cur.gid : '-', text: [patch.tgtName, patch.tgt].filter(Boolean).join(' | ') }));
-  }
-  return false;
+  const text = [patch.tgtName, patch.tgt].filter(Boolean).join('\n');
+  if (!changesText || !text) return '';
+  const gid = cur ? cur.gid : d.gid || null;
+  addLostDraft({ id: `${d.id}-${d.ts}`, pid: d.pid, gid, text, ts: d.ts });
+  logOut('[ERR] ' + t('editor.draftConflict', { row: gid ? '#' + gid : '-', text }));
+  return 'lost';
 }
 
 export async function recoverDrafts() {
   const list = Object.entries(readJournal());
   if (!list.length) return 0;
   const alive = new Set((await P.listProjects(ctx.store)).map(p => p.id));
-  let n = 0;
+  let n = 0, lost = 0;
   for (const [id, d] of list) {
     if (d && alive.has(d.pid) && d.base) {
       try {
-        if (await enqueue(() => recoverOne(d))) n++;
+        const r = await enqueue(() => recoverOne(d));
+        if (r === 'saved') n++;
+        if (r === 'lost') lost++;
       } catch (err) {
         // Kept in the journal, so the next start tries again.
         logOut(`[ERR] ${t('editor.saveFailed')}: ${errText(err)}`);
@@ -171,6 +178,8 @@ export async function recoverDrafts() {
     }
     writeJournal(id, null);
   }
+  // Shown longer and first, so it is still there after the toast below.
+  if (lost) showToast(t('editor.lost', { n: lost }), { tone: 'warn', timeout: 8000 });
   if (n) {
     markQcDirty();
     await refreshStats();

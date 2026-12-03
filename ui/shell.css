@@ -124,6 +124,7 @@ tbody td { border-bottom-color: var(--v-line); }
 .v-project-item .v-grow > span { display: block; }
 .v-project-name { font-weight: 600; }
 
+.v-lost-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .v-log {
   margin: 0; padding: var(--v-s3); max-height: 70vh; overflow: auto; border-radius: var(--v-radius);
   background: var(--v-ctx); color: var(--v-text); font: var(--v-fs-12)/1.5 var(--v-font-mono);

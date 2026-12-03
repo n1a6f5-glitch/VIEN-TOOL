@@ -70,6 +70,12 @@ export const STRINGS = {
   'log.copied': 'Log disalin',
   'log.clear': 'Bersihkan',
   'log.empty': 'Log masih kosong.',
+  'lost.title': 'Terjemahan yang tidak bisa dipulihkan',
+  'lost.row': 'Baris {row}',
+  'lost.otherProject': 'proyek lain',
+  'lost.copy': 'Salin',
+  'lost.copied': 'Terjemahan disalin',
+  'lost.delete': 'Hapus',
 
   'home.title': 'Beranda',
   'home.import': 'Impor',
@@ -113,7 +119,8 @@ export const STRINGS = {
   'editor.saveFailed': 'Gagal menyimpan',
   'editor.retry': 'Coba lagi',
   'editor.recovered': 'Memulihkan {n} terjemahan yang belum tersimpan',
-  'editor.draftConflict': 'Draf baris {row} tidak dipulihkan karena barisnya sudah berubah. Teks draf: {text}',
+  'editor.lost': '{n} terjemahan tidak bisa dipulihkan',
+  'editor.draftConflict': 'Draf baris {row} tidak dipulihkan karena barisnya sudah berubah atau tidak ada. Teks draf: {text}',
 
   'settings.title': 'Pengaturan',
   'settings.saved': 'Tersimpan',
