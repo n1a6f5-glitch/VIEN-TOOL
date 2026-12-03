@@ -14,6 +14,7 @@
 import * as P from '../../core/project.js';
 import { lsGet, lsSet, logOut, setBeforeBusy, toast } from '../dom.js';
 import { ctx, markQcDirty, refreshStats } from '../state.js';
+import { qcSaved } from '../qc/qc-cache.js';
 import { showToast } from '../components/toast.js';
 import { t } from '../strings.js';
 import { addLostDraft } from './lost-drafts.js';
@@ -159,6 +160,7 @@ export function save(id, { auto = false } = {}) {
     }
     markQcDirty();
     indexSaved(e);
+    qcSaved([e]);
     notify(id);
     await refreshStats().catch(err => logOut(`[ERR] ${errText(err)}`));
   });

@@ -6,6 +6,7 @@ import { Button, Sheet, VirtualList } from '../components/index.js';
 import * as P from '../../core/project.js';
 import { toast, toastError } from '../dom.js';
 import { useMedia } from '../media.js';
+import { hashParam } from '../router.js';
 import { useStore } from '../store.js';
 import { ctx, S, refreshStats, resolveScopeFids, sanitizeScope } from '../state.js';
 import { t } from '../strings.js';
@@ -62,6 +63,9 @@ function List({ pid }) {
   const shown = useRef(null);
   const jump = useRef(-1);
   const activeRef = useRef(null);
+  // The row asked for in the address (#/editor-baru?gid=12), opened once.
+  const wanted = useRef(parseInt(hashParam('gid'), 10) || 0);
+  const goToRef = useRef(null);
   activeRef.current = active;
 
   useEffect(() => {
@@ -118,6 +122,14 @@ function List({ pid }) {
   }, [src]);
 
   useEffect(() => {
+    const gid = wanted.current;
+    // A running search may still add the row.
+    if (!src || !gid || searching) return;
+    wanted.current = 0;
+    src.indexOfGid(gid).then(i => goToRef.current(i, t('editor.noGid', { gid }))).catch(err => toastError(t('editor.list'), err));
+  }, [src, searching]);
+
+  useEffect(() => {
     refreshStats();
     return () => { flushDrafts(); closeIndex(); };
   }, []);
@@ -165,6 +177,7 @@ function List({ pid }) {
     api.current.scrollToIndex(index - 1);
     setFocusAt(index);
   };
+  goToRef.current = goTo;
   // A neighbouring row is usually on screen already; the row scrolls itself into view when it takes the focus.
   const moveTo = index => {
     if (index < 0 || index >= src.items.length) { toast(t('editor.lastRow')); return; }

@@ -19,6 +19,7 @@ import { LogSheet } from './log-sheet.js';
 import { LegacyHost } from './legacy-host.js';
 import { Settings } from './settings.js';
 import { EditorList } from '../editor/EditorList.js';
+import { QcScreen } from '../qc/QcScreen.js';
 import { Home } from './home.js';
 import { Palette } from './palette.js';
 import { isPaletteKey } from './commands.js';
@@ -137,6 +138,7 @@ export function App() {
   if (route === 'beranda') screen = html`<${Home} />`;
   else if (route === 'pengaturan') screen = html`<${Settings} onOpenProjects=${() => setProjOpen(true)} />`;
   else if (route === 'editor-baru') screen = html`<${EditorList} />`;
+  else if (route === 'cek-baru') screen = html`<${QcScreen} />`;
   else screen = html`<${LegacyHost} key=${route} route=${route} />`;
 
   const moreActive = MORE.includes(route);
