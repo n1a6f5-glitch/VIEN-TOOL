@@ -784,7 +784,8 @@ export async function stats(store, pid) {
 // Tag guard: translation must carry exactly the <T#> markers of the source, else it is flagged.
 export function checkTags(src, tgt) { return !tgt || tagsOf(src) === tagsOf(tgt); }
 
-export async function setTranslation(store, id, { tgt, tgtName, status, autoFix = false } = {}) {
+// `reviewed`: the translation was checked against the changed source; drops srcWas whatever the status is.
+export async function setTranslation(store, id, { tgt, tgtName, status, autoFix = false, reviewed = false } = {}) {
   const e = await store.get('entries', id); if (!e) throw new Error('Entry tidak ada');
   const oldStatus = e.status;
   if (tgt !== undefined) e.tgt = fixTagSpacing(tgt);
@@ -797,7 +798,7 @@ export async function setTranslation(store, id, { tgt, tgtName, status, autoFix 
   if (e.tgt && !checkTags(e.src, e.tgt)) { e.status = 'flag'; e.note = 'tag <T#> tidak cocok'; } else if (e.status === 'flag' && checkTags(e.src, e.tgt)) { e.status = 'draft'; delete e.note; }
   // srcWas (and its re-import note) mark a translation carried over a changed source; marking it done means it was
   // reviewed. Only that exact note goes: anything else in `note` was written by a person.
-  if (e.status === 'done') {
+  if (e.status === 'done' || reviewed) {
     delete e.srcWas;
     if (e.note === NOTE_SIMILAR) delete e.note;
   }

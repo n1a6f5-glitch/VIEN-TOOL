@@ -113,18 +113,22 @@ function makeSource(store, pid, filter, fixed, list) {
     },
     // Index of an entry in this list, or -1.
     async indexOf(entry) { return byId ? items.indexOf(entry.id) : this.indexOfGid(entry.gid); },
-    // Next todo row after `index`, wrapping around; -1 when there is none.
-    async nextTodo(index) {
+    // Next row after `index` with one of the statuses, wrapping around; -1 when there is none.
+    async nextTodo(index, statuses = ['todo']) {
       if (!byId && !filter.fid) {
-        const cur = await readAt(store, pid, scope, Math.max(0, index));
-        const todo = { status: 'todo' };
-        let hit = index >= 0 && cur.entry ? (await seekGid(store, pid, todo, cur.entry.gid + 1)).entry : null;
-        if (!hit) hit = (await readAt(store, pid, todo, 0)).entry;
+        const cur = index >= 0 ? (await readAt(store, pid, scope, index)).entry : null;
+        const after = [], first = [];
+        for (const status of statuses) {
+          if (cur) after.push((await seekGid(store, pid, { status }, cur.gid + 1)).entry);
+          first.push((await readAt(store, pid, { status }, 0)).entry);
+        }
+        const nearest = list => list.filter(Boolean).sort((a, b) => a.gid - b.gid)[0];
+        const hit = nearest(after) || nearest(first);
         return hit ? this.indexOfGid(hit.gid) : -1;
       }
       for (const [a, b] of [[index + 1, items.length], [0, index + 1]]) {
         for (let i = a; i < b; i += WINDOW) {
-          const k = (await read(i, Math.min(WINDOW, b - i))).findIndex(e => e && e.status === 'todo');
+          const k = (await read(i, Math.min(WINDOW, b - i))).findIndex(e => e && statuses.includes(e.status));
           if (k >= 0) return i + k;
         }
       }

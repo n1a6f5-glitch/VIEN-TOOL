@@ -9,12 +9,13 @@ import { useMedia } from '../media.js';
 import { useStore } from '../store.js';
 import { ctx, S, refreshStats, resolveScopeFids, sanitizeScope } from '../state.js';
 import { t } from '../strings.js';
-import { flushDrafts, forgetSaved } from './autosave.js';
+import { edit, flushDrafts, forgetSaved } from './autosave.js';
 import { isFiltered, openSource, scriptContext } from './entry-source.js';
 import { EntryRow } from './EntryRow.js';
 import { FilesPanel, scopeLabel, useFiles } from './FilesPanel.js';
 import { FilterBar } from './FilterBar.js';
 import { closeIndex, openIndex } from './search-cache.js';
+import { shortcutOf, ShortcutHelp } from './shortcuts.js';
 
 // Longer than a mouse click: context lines must not move a button between press and release.
 const CONTEXT_DELAY = 150;
@@ -44,6 +45,7 @@ function List({ pid }) {
   const [run, reload] = useReducer(x => x + 1, 0);
   const [searching, setSearching] = useState(null);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const panel = useMedia(PANEL);
   const [active, setActive] = useState(null);
   const [context, setContext] = useState(null);
@@ -129,6 +131,19 @@ function List({ pid }) {
     return () => { live = false; clearTimeout(timer); };
   }, [active && active.id, dataRev]);
 
+  useEffect(() => {
+    const onKey = e => {
+      if (shortcutOf(e) !== 'search' || document.querySelector('dialog[open]')) return;
+      const box = document.querySelector('.v-editor-search');
+      if (!box) return;
+      e.preventDefault();
+      box.focus();
+      box.select();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   const onRange = useCallback((first, last) => {
     range.current = [first, last];
     if (src) src.load(first, last).then(changed => { if (changed) redraw(); }, err => toastError(t('editor.list'), err));
@@ -144,6 +159,28 @@ function List({ pid }) {
     // One row of room above, so the context lines before the target are visible.
     api.current.scrollToIndex(index - 1);
     setFocusAt(index);
+  };
+  // A neighbouring row is usually on screen already; the row scrolls itself into view when it takes the focus.
+  const moveTo = index => {
+    if (index < 0 || index >= src.items.length) { toast(t('editor.lastRow')); return; }
+    if (src.at(index) && document.querySelector(`.v-editor .v-vlist-row[data-index="${index}"]`)) setFocusAt(index);
+    else goTo(index);
+  };
+  const finish = async (index, skip) => {
+    edit(src.at(index), { status: 'done' }, { now: true });
+    if (!skip) { moveTo(index + 1); return; }
+    await flushDrafts();
+    const next = await src.nextTodo(index, ['todo', 'draft']);
+    if (next < 0) toast(t('editor.noPending')); else moveTo(next);
+  };
+  const onKey = e => {
+    const key = shortcutOf(e);
+    const at = e.target.closest('.v-vlist-row');
+    if (!at || !['done', 'doneTodo', 'prev', 'next'].includes(key)) return;
+    e.preventDefault();
+    const index = +at.dataset.index;
+    if (key === 'prev' || key === 'next') moveTo(index + (key === 'next' ? 1 : -1));
+    else finish(index, key === 'doneTodo').catch(err => toastError(t('editor.list'), err));
   };
   const goGid = async e => {
     e.preventDefault();
@@ -169,7 +206,8 @@ function List({ pid }) {
     : html`<${Sheet} open=${filesOpen} onClose=${() => setFilesOpen(false)} title=${t('files.title')} data-testid="editor-files-sheet">
       <${FilesPanel} pid=${pid} onPick=${onPick} />
     </${Sheet}>`}
-  <div class="v-editor" data-testid="editor">
+  <div class="v-editor" data-testid="editor" onKeyDown=${onKey}>
+    <${ShortcutHelp} open=${helpOpen} onClose=${() => setHelpOpen(false)} />
     <${FilterBar} pid=${pid} onFilter=${onFilter} onTyping=${() => loading.current.abort()} />
     <div class="v-editor-bar">
       ${panel ? null : html`<${FilesButton} pid=${pid} onOpen=${() => setFilesOpen(true)} />`}
@@ -179,6 +217,7 @@ function List({ pid }) {
         <${Button} type="submit" data-testid="editor-go-gid">${t('editor.goGid')}</${Button}>
       </form>
       <${Button} onClick=${goTodo} title=${t('editor.goTodoHint')} data-testid="editor-go-todo">${t('editor.goTodo')}</${Button}>
+      <${Button} title=${t('editor.help')} aria-label=${t('editor.help')} data-testid="editor-help" onClick=${() => setHelpOpen(true)}>?</${Button}>
     </div>
     <${VirtualList} key=${JSON.stringify(src.filter)} items=${src.items} itemKey=${it => it} estimate=${150} overscan=${3} height="100%" label=${t('editor.list')}
       apiRef=${api} onRange=${onRange} renderItem=${renderItem} data-testid="editor-list" />

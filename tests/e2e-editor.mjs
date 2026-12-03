@@ -299,6 +299,100 @@ await t('search finds a row right after it was saved and right after a bulk acti
   await search('', await pg.evaluate(async () => (await import('/ui/state.js')).ctx.proj.stats.total + ' baris'));
 });
 
+const focusedGid = () => pg.evaluate(() => +(document.activeElement.closest('[data-gid]') || { dataset: {} }).dataset.gid);
+const focusIs = gid => pg.waitForFunction(g => document.activeElement.matches('[data-testid="editor-tl"]') && document.activeElement.closest('[data-gid]').dataset.gid === String(g), gid);
+// Changes stored rows directly, then lets the editor read them again.
+const patchRows = patches => pg.evaluate(async list => {
+  const P = await import('/core/project.js');
+  const { ctx, markDataChanged } = await import('/ui/state.js');
+  const all = await P.listEntries(ctx.store, ctx.proj.id);
+  for (const [gid, patch] of list) await ctx.store.put('entries', { ...all.find(e => e.gid === gid), ...patch });
+  await P.recount(ctx.store, ctx.proj.id);
+  markDataChanged();
+}, patches);
+
+await t('shortcuts: done and next, next unfinished, previous and next row, search, leave, help', async () => {
+  await patchRows([1, 2, 3, 4, 5, 6].map(g => [g, { src: 'あ' + g, tgt: 'b' + g, status: g === 3 || g === 4 ? 'done' : 'draft', note: undefined }]));
+  await pg.waitForFunction(() => document.querySelector('[data-gid="6"] [data-testid="editor-tl"]').value === 'b6');
+  await tl(1).focus();
+  await pg.keyboard.press('Control+Enter');
+  await focusIs(2);
+  await pg.keyboard.press('Control+Shift+Enter');
+  await focusIs(5);
+  await waitAsync(pg, async () => {
+    const P = await import('/core/project.js');
+    const { ctx } = await import('/ui/state.js');
+    return (await P.listEntries(ctx.store, ctx.proj.id)).filter(e => e.gid <= 5).map(e => e.status).join() === 'done,done,done,done,draft';
+  });
+  await pg.keyboard.press('Alt+ArrowUp');
+  await focusIs(4);
+  await pg.keyboard.press('Alt+ArrowDown');
+  await focusIs(5);
+  await pg.keyboard.press('Escape');
+  assert(await pg.evaluate(() => document.activeElement.matches('[data-testid="editor-list"]')), 'Esc did not leave the field');
+  await pg.keyboard.press('Control+f');
+  assert(await pg.evaluate(() => document.activeElement.matches('[data-testid="editor-search"]')), 'Ctrl+F did not reach the search box');
+  await pg.click(tid('editor-help'));
+  await pg.waitForSelector(`${tid('editor-help-sheet')}[open] kbd`);
+  await pg.keyboard.press('Escape');
+  await pg.waitForSelector(`${tid('editor-help-sheet')}[open]`, { state: 'detached' });
+});
+
+await t('tag chips insert at the caret, Alt+T adds the next missing tag, extra tags are named', async () => {
+  await patchRows([[1, { src: '<T1>あ<T2>い', tgt: '', status: 'todo' }]]);
+  await row(1).locator('.v-tag-btn').first().waitFor();
+  await tl(1).fill('satu dua');
+  await tl(1).evaluate(el => el.setSelectionRange(4, 4));
+  await row(1).locator('.v-tag-btn', { hasText: '<T2>' }).click();
+  assert(await tl(1).inputValue() === 'satu<T2> dua', await tl(1).inputValue());
+  assert(await focusedGid() === 1, 'focus left the field');
+  assert(await row(1).locator('.v-tag-used', { hasText: '<T2>' }).count() === 1 && await row(1).locator('.v-tag-missing svg').count() === 1, 'chip states');
+  await tl(1).evaluate(el => el.setSelectionRange(0, 0));
+  await pg.keyboard.press('Alt+t');
+  assert(await tl(1).inputValue() === '<T1>satu<T2> dua', await tl(1).inputValue());
+  await pg.keyboard.press('Alt+t');
+  assert(await tl(1).inputValue() === '<T1>satu<T2> dua', 'a tag was added although none is missing');
+  await pg.keyboard.press('Control+z');
+  assert(await tl(1).inputValue() === 'satu<T2> dua', 'the insert cannot be undone');
+  await tl(1).fill('<T1>satu<T2><T3>');
+  await row(1).locator(`${tid('editor-extra-tags')}:has-text("<T3>")`).waitFor();
+  await tl(1).fill('<T1>satu<T2>');
+  await savedText(1);
+});
+
+await t('wrap meter warns above the limit; "Pratinjau wrap" shows lines and leaves the translation alone', async () => {
+  await pg.evaluate(async () => (await import('/ui/state.js')).saveProjectSettings({ wrapWidth: 20 }));
+  const long = 'Kalimat ini jelas lebih panjang daripada batas';
+  await tl(2).fill('Pendek');
+  await row(2).locator(`${tid('editor-meter')}:has-text("6/20")`).waitFor();
+  await tl(2).fill(long);
+  await row(2).locator(`${tid('editor-meter')}:has-text("46 dari 20")`).waitFor();
+  const button = row(2).locator(tid('editor-wrap'));
+  assert((await button.textContent()).trim() === 'Pratinjau wrap' && (await button.getAttribute('title')).includes('tidak diubah'), 'label');
+  await button.click();
+  const lines = (await row(2).locator(tid('editor-wrap-preview')).textContent()).split('\n');
+  assert(lines.length === 3 && lines.every(l => l.length <= 20) && lines.join(' ') === long, JSON.stringify(lines));
+  await savedText(2);
+  assert(await tl(2).inputValue() === long && (await entryOf(2)).tgt === long, 'the translation changed');
+  await pg.evaluate(async () => (await import('/ui/state.js')).saveProjectSettings({ wrapWidth: 0 }));
+});
+
+await t('changed source: the difference is shown; both answers work', async () => {
+  const was = { src: 'おはよう！', srcWas: 'おはよう。', tgt: 'Pagi', status: 'flag', note: 'sumber berubah, periksa ulang' };
+  await patchRows([[3, was], [4, was], [5, { status: 'flag', note: 'cek nama', srcWas: undefined }]]);
+  await row(3).locator(tid('editor-srcwas')).waitFor();
+  assert(await row(3).locator('del').textContent() === '。' && await row(3).locator('ins').textContent() === '！', 'diff');
+  assert((await row(5).locator(tid('editor-note')).textContent()).includes('cek nama'), 'note');
+  await row(3).locator(tid('editor-src-ok')).click();
+  await row(3).locator(tid('editor-srcwas')).waitFor({ state: 'detached' });
+  await row(4).locator(tid('editor-src-revise')).click();
+  await savedText(4);
+  assert(await focusedGid() === 4, 'focus');
+  const [a, c] = [await entryOf(3), await entryOf(4)];
+  assert(a.status === 'draft' && !('srcWas' in a) && !('note' in a) && a.tgt === 'Pagi', JSON.stringify(a));
+  assert(c.status === 'draft' && c.srcWas === 'おはよう。', JSON.stringify(c));
+});
+
 await t('40,000 rows: small DOM, exact jump to a gid and to the next todo', async () => {
   await pg.evaluate(async () => {
     const P = await import('/core/project.js');
@@ -427,6 +521,46 @@ await t('narrow screen: columns stack and the page does not scroll sideways', as
     return { stacked: y.getBoundingClientRect().top >= x.getBoundingClientRect().bottom, wide: document.documentElement.scrollWidth > innerWidth || document.querySelector('[data-testid="editor-list"]').scrollWidth > document.querySelector('[data-testid="editor-list"]').clientWidth };
   });
   assert(r.stacked && !r.wide, JSON.stringify(r));
+});
+
+await t('import, translate and finish a script with the keyboard alone', async () => {
+  await pg.setViewportSize({ width: 1280, height: 800 });
+  await pg.evaluate(async () => {
+    const P = await import('/core/project.js');
+    const { ctx } = await import('/ui/state.js');
+    localStorage.setItem('vien.pid', (await P.createProject(ctx.store, 'Papan ketik', {})).id);
+    location.hash = '#/impor';
+  });
+  await pg.reload();
+  await pg.waitForSelector(tid('import-file'));
+  const tabTo = async id => {
+    for (let i = 0; i < 80; i++) {
+      if (await pg.evaluate(x => document.activeElement.matches(x), tid(id))) return;
+      await pg.keyboard.press('Tab');
+    }
+    throw new Error('Tab never reached ' + id);
+  };
+  await tabTo('import-file');
+  const chooser = pg.waitForEvent('filechooser');
+  await pg.keyboard.press('Enter');
+  await (await chooser).setFiles({ name: 'k.ks', mimeType: 'text/plain', buffer: Buffer.from('*start\n「一」[l][r]\n「二」[l][r]\n「三」[l][r]\n') });
+  await waitAsync(pg, async () => (await import('/ui/state.js')).ctx.proj.stats.total === 3);
+  // The new Editor has no menu item before F3-G.
+  await pg.evaluate(() => { location.hash = '#/editor-baru'; });
+  await pg.waitForSelector(tid('editor-row'));
+  await pg.keyboard.press('Control+f');
+  await tabTo('editor-tl');
+  for (const text of ['Satu', 'Dua', 'Tiga']) {
+    await pg.keyboard.type(text);
+    const gid = await focusedGid();
+    await pg.keyboard.press('Control+Enter');
+    if (gid < 3) await focusIs(gid + 1);
+  }
+  await waitAsync(pg, async () => {
+    const P = await import('/core/project.js');
+    const { ctx } = await import('/ui/state.js');
+    return (await P.listEntries(ctx.store, ctx.proj.id)).map(e => e.tgt + ':' + e.status).join() === 'Satu:done,Dua:done,Tiga:done';
+  });
 });
 
 await t('no page errors', async () => { assert(!errors.length, errors.join(' | ')); });

@@ -227,6 +227,18 @@ tbody td { border-bottom-color: var(--v-line); }
 .v-entry-status select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .v-entry-status:focus-within { outline: 2px solid var(--v-focus); outline-offset: 2px; }
 .v-entry-save { display: inline-flex; align-items: center; gap: var(--v-s1); flex: 1 1 8rem; min-width: 8rem; font-size: var(--v-fs-12); }
+.v-entry-length { font: var(--v-fs-12) var(--v-font-mono); }
+.v-entry-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--v-s1) var(--v-s2); font-size: var(--v-fs-12); color: var(--v-flag-text); }
+.v-entry-wrap, .v-entry-diff { flex: 1 0 100%; min-width: 0; color: var(--v-text); overflow-wrap: anywhere; }
+.v-entry-wrap pre { margin: var(--v-s1) 0 0; padding: var(--v-s2); overflow-x: auto; border-radius: var(--v-radius); background: var(--v-surface-2); white-space: pre; }
+.v-entry-diff span { font-family: var(--v-font-ui); color: var(--v-muted); }
+.v-entry-diff del { color: var(--v-flag-text); }
+.v-entry-diff ins { font-weight: 700; }
+/* Mouse users get small chips inside the text; touch keeps the full target size. */
+@media (pointer: fine) { .v-entry .v-tag-btn { min-height: 24px; min-width: 24px; padding: 0 6px; font-size: var(--v-fs-12); } }
+.v-keys { display: grid; gap: var(--v-s3); margin: 0; }
+.v-keys dd { margin: var(--v-s1) 0 0; }
+.v-keys kbd { padding: 2px 6px; border: 1px solid var(--v-line-strong); border-radius: 4px; font: var(--v-fs-12) var(--v-font-mono); }
 .v-entry-failed { color: var(--v-flag-text); font-weight: 600; }
 @media (max-width: 899.98px) {
   .v-entry-main, .v-entry-ctx { grid-template-columns: minmax(0, 1fr); }

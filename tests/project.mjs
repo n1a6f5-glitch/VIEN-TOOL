@@ -578,6 +578,16 @@ for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', 
     assert.deepEqual([r.report.kept, r.report.flagged, r.report.orphaned, r.report.added, r.report.removed], [2, 1, 1, 1, 1]);
     assert.deepEqual(r.report.samples.orphaned, [{ idx: es[3].idx, src: '「そうですね、散歩しましょう」', tgt: RE_TL[3] }]);
     await countersMatch(st, p.id, 'similar + orphan');
+    // Without `reviewed`, only `done` counts as a review.
+    await P.setTranslation(st, sim.id, { status: 'draft' });
+    let again = await st.get('entries', sim.id);
+    assert.deepEqual([again.status, again.srcWas, again.note], ['draft', '「こんにちは」', 'sumber berubah, periksa ulang']);
+    await P.setTranslation(st, sim.id, { status: 'draft', reviewed: true });
+    again = await st.get('entries', sim.id);
+    assert.deepEqual([again.status, 'srcWas' in again, 'note' in again, again.tgt], ['draft', false, false, RE_TL[1]]);
+    await countersMatch(st, p.id, 'reviewed as draft');
+    await st.put('entries', sim);
+    await P.recount(st, p.id);
     // Reviewing the carried translation clears its srcWas and the re-import note, but no other note.
     await P.setTranslation(st, sim.id, { status: 'done' });
     const reviewed = await st.get('entries', sim.id);

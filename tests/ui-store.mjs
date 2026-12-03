@@ -4,6 +4,9 @@ import { createStore } from '../ui/store.js';
 import { ROUTES, parseHash, routeFromLegacy, routeForLegacyState, initialRoute, legacyFor } from '../ui/router.js';
 import { groupByFolder, firstUnfinished } from '../ui/shell/home-data.js';
 import { filterCommands, isPaletteKey } from '../ui/shell/commands.js';
+import { diffText, tagUse, wrapPreview } from '../ui/editor/text-tools.js';
+import { shortcutOf } from '../ui/editor/shortcuts.js';
+import { exportScript, importScript } from '../core/engines/index.js';
 import { migrateLegacyPrefs, runPrefsMigration, txtHintOf, langOf, newProjectSettings } from '../ui/prefs.js';
 
 let pass = 0, fail = 0;
@@ -13,6 +16,40 @@ const memLs = (init = {}) => {
   const m = new Map(Object.entries(init));
   return { get: k => (m.has(k) ? m.get(k) : null), set: (k, v) => m.set(k, String(v)), map: m };
 };
+
+await t('editor text: tag use per source tag, first missing tag, extra tags', async () => {
+  assert.deepEqual(tagUse('<T1>あ<T2>い<BR>う<T1>', '<T1>a b'), { used: [true, false, false, false], missing: 'T2', extra: [] });
+  assert.deepEqual(tagUse('<T1>あ', '<T1>a<T1><BR>'), { used: [true], missing: '', extra: ['T1', 'BR'] });
+  assert.deepEqual(tagUse('あ', ''), { used: [], missing: '', extra: [] });
+});
+
+await t('editor text: diff keeps tags and surrogate pairs whole', async () => {
+  assert.deepEqual(diffText('あ<T1>い', 'あ<T2>い'), { start: 'あ', a: '<T1>', b: '<T2>', end: 'い' });
+  assert.deepEqual(diffText('𠮷野', '𠮷野家'), { start: '𠮷野', a: '', b: '家', end: '' });
+  assert.deepEqual(diffText('同じ', '同じ'), { start: '同じ', a: '', b: '', end: '' });
+});
+
+await t('editor text: the wrap preview shows the line breaks a .ks build writes', async () => {
+  const bytes = new TextEncoder().encode('*start\n「これはテストです。」[l][r]\n');
+  const ex = await importScript('a.ks', bytes, {});
+  for (const tl of ['Kalimat uji yang cukup panjang supaya harus dipotong', 'Baris satu<BR>baris dua yang lebih panjang dari batas']) {
+    const out = new TextDecoder().decode(await exportScript({ kind: ex.kind, meta: ex.meta, bytes, tagStore: ex.tagStore }, { 0: ['Narasi', tl] }, { wrapWidth: 20 }));
+    const want = wrapPreview(ex.kind, tl, 20).split('\n').join('[r]\n');
+    assert.ok(want.includes('[r]\n') && out.includes(want), `${JSON.stringify(out)} lacks ${JSON.stringify(want)}`);
+  }
+  assert.equal(wrapPreview('scn', 'satu<BR>dua tiga', 8), 'satu dua\ntiga');
+});
+
+await t('editor shortcuts: keys map to actions, and an IME keeps its own keys', async () => {
+  const k = o => shortcutOf({ ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false, code: '', ...o });
+  assert.equal(k({ key: 'Enter', ctrlKey: true }), 'done');
+  assert.equal(k({ key: 'Enter', ctrlKey: true, shiftKey: true }), 'doneTodo');
+  assert.equal(k({ key: 't', code: 'KeyT', altKey: true }), 'tag');
+  assert.equal(k({ key: 'T', code: 'KeyT', ctrlKey: true, shiftKey: true }), 'tag');
+  assert.equal(k({ key: 't', code: 'KeyT', altKey: true, ctrlKey: true }), '', 'AltGr types characters');
+  assert.equal(k({ key: 'Enter' }), '');
+  assert.equal(k({ key: 'Escape', isComposing: true }), '');
+});
 
 await t('store: get/set merge and notify subscribers', async () => {
   const s = createStore({ a: 1, b: 2 });

@@ -63,6 +63,8 @@ const SHELL = [
   './ui/editor/entry-source.js',
   './ui/editor/lost-drafts.js',
   './ui/editor/search-cache.js',
+  './ui/editor/shortcuts.js',
+  './ui/editor/text-tools.js',
   './ui/extract.js',
   './ui/media.js',
   './ui/modal.js',
