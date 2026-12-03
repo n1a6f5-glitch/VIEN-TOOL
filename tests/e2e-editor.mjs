@@ -232,10 +232,10 @@ await t('40,000 rows: small DOM, exact jump to a gid and to the next todo', asyn
       return a.top >= l.top && a.bottom <= l.bottom;
     });
   };
-  // Slow CPU and fractional row heights: rows are measured while the list is still settling after the jump.
+  // Slow CPU, fractional heights, and wide text (context lines taller than the row itself), as with other fonts.
   const cdp = await bctx.newCDPSession(pg);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  const style = await pg.addStyleTag({ content: '.v-entry * { font-size: 17.3px !important; line-height: 1.63 !important; }' });
+  const style = await pg.addStyleTag({ content: '.v-entry * { font-size: 17.3px !important; line-height: 1.63 !important; letter-spacing: 6px !important; }' });
   for (const gid of [12345, 35000, 20059, 20060, 25000]) {
     await pg.fill(tid('editor-gid'), '#' + gid);
     await pg.click(tid('editor-go-gid'));

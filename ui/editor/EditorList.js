@@ -47,14 +47,13 @@ function List({ pid }) {
   }, []);
 
   useEffect(() => {
-    setContext(null);
     if (!active) return undefined;
     let live = true;
     const timer = setTimeout(async () => {
       try {
         await flushDrafts();
         const c = await scriptContext(ctx.store, active);
-        if (live) setContext(c);
+        if (live) setContext({ ...c, id: active.id });
       } catch (err) { if (live) toastError(t('editor.list'), err); }
     }, CONTEXT_DELAY);
     return () => { live = false; clearTimeout(timer); };
@@ -87,7 +86,7 @@ function List({ pid }) {
   const renderItem = (_, i) => {
     const entry = src.at(i);
     if (!entry) return html`<div class="v-entry" aria-busy="true"></div>`;
-    return html`<${EntryRow} key=${entry.id} entry=${entry} context=${active && active.id === entry.id ? context : null}
+    return html`<${EntryRow} key=${entry.id} entry=${entry} context=${context && active.id === entry.id && context.id === entry.id ? context : null}
       wantFocus=${focusAt === i} onFocused=${onFocused} onActivate=${e => { activeIndex.current = i; setActive(e); }} />`;
   };
 

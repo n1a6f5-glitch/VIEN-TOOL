@@ -102,7 +102,8 @@ export function VirtualList({ items = [], renderItem, itemKey = (it, i) => i, es
     const top = el.scrollTop;
     const focused = el.contains(document.activeElement) && document.activeElement.closest('.v-vlist-row');
     const fi = focused ? +focused.dataset.index : -1;
-    const visible = fi >= 0 && fi < n && offsets[fi + 1] > top && offsets[fi] < top + el.clientHeight;
+    // The row may have grown since it was measured, so its real height decides whether it is still in view.
+    const visible = fi >= 0 && fi < n && offsets[fi] + focused.offsetHeight > top && offsets[fi] < top + el.clientHeight;
     anchor.current = { items, offsets, i: visible ? fi : search(offsets, n, top) };
   });
 
