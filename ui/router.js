@@ -17,7 +17,7 @@ export const ROUTES = [
 ];
 
 // Reachable by address only (no nav item, no palette command): the new screens until they replace the old ones in F3-G.
-const PREVIEW_ROUTES = [{ id: 'editor-baru', icon: 'editor', legacy: null }, { id: 'cek-baru', icon: 'check', legacy: null }];
+const PREVIEW_ROUTES = [{ id: 'editor-baru', icon: 'editor', legacy: null }, { id: 'cek-baru', icon: 'check', legacy: null }, { id: 'kamus-baru', icon: 'book', legacy: null }];
 
 const BY_ID = new Map([...ROUTES, ...PREVIEW_ROUTES].map(r => [r.id, r]));
 export const DEFAULT_ROUTE = 'impor';

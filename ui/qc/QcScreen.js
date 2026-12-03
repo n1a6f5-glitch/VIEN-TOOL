@@ -15,6 +15,7 @@ import { navigate } from '../router.js';
 import { ctx, markDataChanged, refreshStats, resolveScopeFids, S } from '../state.js';
 import { useStore } from '../store.js';
 import { t } from '../strings.js';
+import { UndoButton } from '../undo-button.js';
 import { BatchSheet } from './BatchSheet.js';
 import { OrphanList } from './orphans.js';
 import { currentQc, dropQc, qcSaved, scanQc } from './qc-cache.js';
@@ -74,7 +75,6 @@ function Screen({ pid }) {
   const [wantFocus, setWantFocus] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
-  const [undo, setUndo] = useState(null);
   const [orphans, setOrphans] = useState([]);
   const [discarded, onDiscarded] = useReducer(x => x + 1, 0);
   const scan = useRef(null);
@@ -93,12 +93,6 @@ function Screen({ pid }) {
       .finally(() => { if (scan.current === ac) { scan.current = null; setProgress(null); } });
     return () => ac.abort();
   }, [pid, dataRev, run]);
-
-  useEffect(() => {
-    let live = true;
-    P.canUndo(ctx.store, pid).then(u => { if (live) setUndo(u); }, () => {});
-    return () => { live = false; };
-  }, [pid, dataRev]);
 
   useEffect(() => {
     let live = true;
@@ -151,12 +145,6 @@ function Screen({ pid }) {
       toast(t('qc.fixed', { n }));
     });
   };
-  const undoLast = () => withBusy(t('qc.undoing'), async () => {
-    const n = await P.undoApply(ctx.store, pid);
-    markDataChanged();
-    await refreshStats();
-    toast(t('qc.undone', { n }));
-  });
   const onScope = patch => { Object.assign(S, patch); setFilesOpen(false); rerun(); };
 
   let body;
@@ -185,7 +173,7 @@ function Screen({ pid }) {
       <${Button} icon="folder" aria-haspopup="dialog" onClick=${() => setFilesOpen(true)} data-testid="qc-files-open">${scopeLabel(files)}</${Button}>
       <${Button} icon="refresh" disabled=${!!progress} onClick=${again} data-testid="qc-run">${t('qc.again')}</${Button}>
       <${Button} icon="batch" aria-haspopup="dialog" onClick=${() => setBatchOpen(true)} data-testid="qc-batch-open">${t('qc.batch')}</${Button}>
-      <${Button} disabled=${!undo} onClick=${undoLast} data-testid="qc-undo">${undo ? t('qc.undo', undo) : t('qc.undoNone')}</${Button}>
+      <${UndoButton} pid=${pid} data-testid="qc-undo" />
     </div>
     <div class="v-qc-cols">
       <div class="v-qc-groups" role="group" aria-label=${t('qc.groups')}>

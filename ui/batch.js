@@ -1,21 +1,7 @@
 // ui/batch.js – Translate hub: AI Batch (with Edit Prompt), Glossary (Scan Speakers + VNDB), and Editor & QC.
 import * as P from '../core/project.js';
 import { sortGls } from '../core/util.js';
-
-function parseGlossaryText(txt) {
-  const obj = {};
-  for (const rawLine of String(txt || '').split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    let sep = line.indexOf('=');
-    if (sep < 0) sep = line.indexOf('\t');
-    if (sep <= 0) continue;
-    const k = line.slice(0, sep).trim();
-    const v = line.slice(sep + 1).trim();
-    if (k) obj[k] = v;
-  }
-  return obj;
-}
+import { parseGlossaryText } from '../core/services/glossary.js';
 import { fetchVndb, fetchVndbByUrl } from '../core/vndb.js';
 import { h, toast, toastError, copyText, withBusy, logOut, lsSet } from './dom.js';
 import { ctx, S, buildScopeSelect, resolveScopeFids, markDataChanged, render, refreshStats } from './state.js';

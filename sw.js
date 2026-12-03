@@ -24,6 +24,7 @@ const SHELL = [
   './core/project.js',
   './core/qc.js',
   './core/search.js',
+  './core/services/glossary.js',
   './core/services/review.js',
   './core/services/workspace.js',
   './core/snapshot.js',
@@ -68,6 +69,11 @@ const SHELL = [
   './ui/editor/shortcuts.js',
   './ui/editor/text-tools.js',
   './ui/extract.js',
+  './ui/kamus/KamusScreen.js',
+  './ui/kamus/Speakers.js',
+  './ui/kamus/Terms.js',
+  './ui/kamus/Vndb.js',
+  './ui/kamus/glossary-data.js',
   './ui/media.js',
   './ui/modal.js',
   './ui/prefs.js',
@@ -94,6 +100,7 @@ const SHELL = [
   './ui/strings.js',
   './ui/styles.css',
   './ui/tokens.css',
+  './ui/undo-button.js',
   './ui/workspace-actions.js',
   './vendor/preact/standalone.module.js'
 ];

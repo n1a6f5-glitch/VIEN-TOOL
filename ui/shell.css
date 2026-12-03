@@ -279,3 +279,8 @@ tbody td { border-bottom-color: var(--v-line); }
   .v-qc-groups { flex: none; flex-direction: row; }
   .v-qc-group small { display: none; }
 }
+/* Dictionary screen (ui/kamus/). */
+.v-term { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: var(--v-s2); padding: var(--v-s1) 0; overflow-wrap: anywhere; }
+.v-term .v-field-error { grid-column: 1 / -1; }
+.v-speaker small { white-space: nowrap; }
+.v-terms > li { content-visibility: auto; contain-intrinsic-height: auto 52px; border-bottom: 1px solid var(--v-line); }

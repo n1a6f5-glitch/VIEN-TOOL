@@ -29,7 +29,7 @@ export default [
   },
   {
     // Playwright scripts: callbacks passed to page.evaluate run in the browser.
-    files: ['tests/smoke.mjs', 'tests/perf.mjs', 'tests/perf-idb.mjs', 'tests/deploy.mjs', 'tests/ui-components.mjs', 'tests/shell.mjs', 'tests/home-settings.mjs', 'tests/e2e-editor.mjs', 'tests/e2e-qc.mjs', 'tests/responsive.mjs', 'tests/a11y.mjs', 'scripts/shots.mjs'],
+    files: ['tests/smoke.mjs', 'tests/perf.mjs', 'tests/perf-idb.mjs', 'tests/deploy.mjs', 'tests/ui-components.mjs', 'tests/shell.mjs', 'tests/home-settings.mjs', 'tests/e2e-editor.mjs', 'tests/e2e-qc.mjs', 'tests/e2e-kamus.mjs', 'tests/responsive.mjs', 'tests/a11y.mjs', 'scripts/shots.mjs'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } }
   }
 ];

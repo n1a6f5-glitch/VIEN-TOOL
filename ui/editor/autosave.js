@@ -8,6 +8,7 @@
 //   forgetSaved()                call before rows are read again; the function it returns drops the older saved copies,
 //                                to be called when the new rows are shown
 //   flushDrafts()                saves everything pending; null when there is nothing to wait for
+//   queueWrite(fn)               runs another write of the project record in the same queue; flushDrafts waits for it
 //   recoverDrafts()              run once at startup, before any screen is drawn
 // All writes go through one queue: two setTranslation calls at the same time would both start from the same
 // cached project record, and the later one would drop the earlier one's change to the counters.
@@ -27,11 +28,17 @@ const saved = new Map();
 const subs = new Map();
 const hints = new Map();
 let queue = Promise.resolve();
+let others = 0;
 
 function enqueue(fn) {
   const run = queue.then(fn);
   queue = run.catch(() => {});
   return run;
+}
+
+export function queueWrite(fn) {
+  others++;
+  return enqueue(fn).finally(() => { others--; });
 }
 
 const errText = err => (err && err.message ? err.message : String(err));
@@ -167,7 +174,7 @@ export function save(id, { auto = false } = {}) {
 }
 
 export function flushDrafts() {
-  if (!drafts.size) return null;
+  if (!drafts.size && !others) return null;
   for (const id of drafts.keys()) save(id, { auto: true });
   return queue;
 }
