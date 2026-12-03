@@ -486,6 +486,36 @@ const astWithEn = async () => {
 };
 const rowsOf = async (st, pid) => (await P.listEntries(st, pid)).map(e => [e.idx, e.gid, e.tgt, e.tgtName, e.status]);
 
+const SCN2 = buildPsb(O([['scenes', C(O([['title', S('t')], ['texts', C(
+  C(S('太郎'), C(C(NUL, S('こんにちは'), I(5)), C(S('Taro'), S('Hello'), I(5)))),
+  C(S('花子'), C(C(NUL, S('おはよう'), I(4)), C(S('Hanako'), S('Morning'), I(7))))
+)]]))]]));
+const VJ_NOISE = JSON.stringify([...Array(12).fill({ message: 'bg001' }), { name: '花子', message: 'やあ' }]);
+
+await t('glossary: reapply extracts with the options of the import (SCN slot, AST language, VNTP filter)', async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'x');
+  for (const [name, text] of CASES) await P.addFile(st, p.id, name, enc(text));
+  const { file: scn } = await P.addFile(st, p.id, 'f.ks.scn', SCN2, { scnLang: 1 });
+  const { file: ast } = await P.addFile(st, p.id, 'g.ast', enc(AST3), { astLang: 'en' });
+  const { file: vntp } = await P.addFile(st, p.id, 'h.json', enc(VJ_NOISE), { vntpFilter: true });
+  assert.equal(scn.meta.scnLang, 1);
+  assert.ok(vntp.entryCount < 13, 'the filter skipped lines');
+  const all = async () => [await st.where('entries', 'pid', p.id), await st.where('blobs', 'pid', p.id), await P.listFiles(st, p.id)];
+  const before = structuredClone(await all());
+  assert.equal(await P.reapplyGlossary(st, p.id), 0, 'empty glossary');
+  assert.deepEqual(await all(), before);
+
+  await P.setGlossary(st, p.id, { Morning: 'Pagi', やあ: 'hei', まいります: 'pergi', しかた: 'cara' });
+  assert.equal(await P.reapplyGlossary(st, p.id), 7, 'b.txt, d.ast, e.json, f.ks.scn, g.ast (2), h.json');
+  const src = async f => (await P.listEntries(st, p.id, { fid: f.id })).map(e => [e.name, e.src]);
+  assert.deepEqual(await src(scn), [['Taro', 'Hello'], ['Hanako', 'Pagi']]);
+  assert.equal((await src(vntp)).length, vntp.entryCount);
+  const [e] = await P.listEntries(st, p.id, { fid: ast.id });
+  await P.setTranslation(st, e.id, { tgt: 'Off I go.', status: 'done' });
+  const out = dec((await P.repackFile(st, ast.id)).bytes);
+  assert.ok(out.includes('「しかたない」') && out.includes('Off I go.'), out);
+});
+
 await t('re-import: AST language switch takes translations from the file, then keeps them on the next re-import', async () => {
   const enBytes = await astWithEn();
   const st = createMemoryStore(), p = await P.createProject(st, 'ast-lang');

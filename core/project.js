@@ -1331,14 +1331,20 @@ export async function vndbGlossaryDraft(store, pid, chars) {
 
 export async function setGlossary(store, pid, glossary) { const p = await ensureMigrated(store, pid); p.glossary = glossary; await touch(store, p); }
 
+// Extraction options that repeat a file's import.
+function importOptsOf(f) {
+  const m = f.meta || {};
+  const txtHint = f.kind === 'artemis-txt' ? 'artemis' : f.kind === 'txt' ? 'kirikiri' : 'auto';
+  return { txtHint, vntpFilter: !!m.vntpFilter, scnLang: m.scnLang || 0, astLang: m.astLang || 'ja' };
+}
+
 // Re-extract every file with the current glossary and refresh SRC/name of entries that have NO translation yet
 // (translated entries are never touched). Returns the number of refreshed entries.
 export async function reapplyGlossary(store, pid) {
   const p = await ensureMigrated(store, pid), sg = sortGls(p.glossary || {}); let changed = 0;
   for (const f of await store.where('files', 'pid', pid)) {
     const blob = await getFileBlob(store, f);
-    const hint = f.kind === 'artemis-txt' ? 'artemis' : f.kind === 'txt' ? 'kirikiri' : 'auto';
-    const ex = await importScript(f.name, blob.bytes, { sg, txtHint: hint, vntpFilter: !!(f.meta && f.meta.filter) });
+    const ex = await importScript(f.name, blob.bytes, { sg, ...importOptsOf(f) });
     const es = new Map((await store.where('entries', 'fid', f.id)).map(e => [e.idx, e])), upd = [], spkUpd = [];
     let blobDirty = false;
     for (const l of ex.lines) {
