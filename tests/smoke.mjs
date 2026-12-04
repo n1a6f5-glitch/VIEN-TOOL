@@ -170,7 +170,10 @@ async function run(viewport) {
     await pg.locator(`${tid('fr-result')}:has-text("1 kemunculan di 1 baris")`).waitFor();
     ck(`${tag} find & replace changes the line`, (await stored(pg))[1][0] === 'Halo pagi');
     await pg.locator(`${tid('fr-undo')}:has-text("Selamat")`).click();
-    await waitToast(pg, /1 baris/);
+    await waitAsync(pg, async () => {
+      const { ctx } = await import('/ui/state.js');
+      return (await ctx.store.where('entries', 'pid', ctx.proj.id)).some(e => e.tgt === 'Selamat pagi');
+    });
     ck(`${tag} undo brings back every line`, JSON.stringify(await stored(pg)) === JSON.stringify(fixed), JSON.stringify(await stored(pg)));
     await pg.keyboard.press('Escape');
     await pg.waitForSelector(tid('fr-find'), { state: 'detached' });
