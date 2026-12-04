@@ -29,12 +29,8 @@
 .badge.ok { color: var(--v-done-text); }
 .badge.warn { color: var(--v-draft-text); }
 .badge.err { color: var(--v-flag-text); }
-.tag { color: var(--v-tag-fg); background: var(--v-tag-bg); border-color: var(--v-tag-line); }
 tbody td { border-bottom-color: var(--v-line); }
 .modal-bg { background: var(--v-backdrop); }
-
-/* Navigation belongs to the shell now; the old Translate sub-tab bar stays in the DOM, hidden. */
-.legacy-host .subtabs { display: none; }
 
 /* Old screens on small and touch screens, without rewriting their sheet. The screen never widens the
    page: wide tables scroll inside their .tbl-wrap. Old modals are appended to <body>, outside
@@ -47,10 +43,9 @@ tbody td { border-bottom-color: var(--v-line); }
 }
 .modal-card { max-width: min(580px, 100%); min-width: 0; }
 @media (pointer: coarse) {
-  :is(.legacy-host, .modal-bg) :is(.btn, .chip, .inp, input[type="text"], input[type="number"], select, .chk) {
+  :is(.legacy-host, .modal-bg) :is(.btn, .inp, input[type="text"], input[type="number"], select, .chk) {
     min-height: var(--v-touch);
   }
-  :is(.legacy-host, .modal-bg) .chip { display: inline-flex; align-items: center; }
   :is(.legacy-host, .modal-bg) .btn.sm { padding-top: 0; padding-bottom: 0; }
 }
 

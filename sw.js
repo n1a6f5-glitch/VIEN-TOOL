@@ -57,7 +57,6 @@ const SHELL = [
   './ui/components/tree.js',
   './ui/components/virtual-list.js',
   './ui/dom.js',
-  './ui/editor.js',
   './ui/editor/EditorList.js',
   './ui/editor/EntryRow.js',
   './ui/editor/FilesPanel.js',

@@ -20,7 +20,6 @@ const ls = { get: lsGet, set: lsSet };
 const savedTool = lsGet('vien.tool');
 export const S = {
   tool: ['extract', 'translate', 'repack', 'archive'].includes(savedTool) ? savedTool : 'extract',
-  subtab: lsGet('vien.subtab') || 'batch',
   // Mirror of the active project's promptLang (see syncProjectPrefs); the old screens read it from here.
   lang: lsGet('vien.lang') === 'en' ? 'en' : 'id',
   astLang: lsGet('vien.astLang') || 'ja',
@@ -32,12 +31,8 @@ export const S = {
   status: '',
   q: '',
   onlyChoices: false,
-  page: 1,
-  showVnPreview: lsGet('vien.preview') === '1',
   batchFrom: null,
-  batchStatus: 'todo',
-  qcFilter: 'all',
-  qcPage: 1
+  batchStatus: 'todo'
 };
 
 export const TOOLS = [
@@ -184,19 +179,17 @@ export function buildScopeSelect(files, onChange) {
 // route is active; render() then draws only into that element.
 let legacyEl = null;
 let drawGen = 0;
-let applied = { tool: S.tool, subtab: S.subtab };
+let applied = S.tool;
 let legacyNavigator = null;
 
-// fn(tool, subtab) → true when it navigated to the route showing that screen (the new route draws itself).
+// fn(tool) → true when it navigated to the route showing that screen (the new route draws itself).
 export function setLegacyNavigator(fn) { legacyNavigator = fn; }
 
-export function mountLegacyHost(el, legacy) {
+export function mountLegacyHost(el, tool) {
   legacyEl = el;
-  S.tool = legacy.tool;
-  if (legacy.subtab) S.subtab = legacy.subtab;
+  S.tool = tool;
   lsSet('vien.tool', S.tool);
-  lsSet('vien.subtab', S.subtab);
-  applied = { tool: S.tool, subtab: S.subtab };
+  applied = S.tool;
   return render();
 }
 
@@ -211,16 +204,15 @@ export async function render() {
   if (!ctx.proj) await ensureWorkspace();
   syncProjectPrefs();
   await refreshStats();
-  // Old screens switch screens by changing S.tool / S.subtab and calling render(); that is a navigation now.
-  const asked = S.tool !== applied.tool || (S.tool === 'translate' && S.subtab !== applied.subtab);
-  if (asked && legacyNavigator && legacyNavigator(S.tool, S.subtab)) return;
+  // Old screens switch screens by changing S.tool and calling render(); that is a navigation now.
+  if (S.tool !== applied && legacyNavigator && legacyNavigator(S.tool)) return;
   if (!legacyEl) return;
   // Each draw gets a fresh container, like the old full render. The generation number marks older draws
   // still awaiting data as stale: their container is already detached, so they can never double the screen.
   const gen = ++drawGen;
   const container = h('div', { class: 'container' });
   legacyEl.replaceChildren(container);
-  applied = { tool: S.tool, subtab: S.subtab };
+  applied = S.tool;
   const fn = routes[S.tool] || routes.extract;
   try {
     if (fn) await fn(container);

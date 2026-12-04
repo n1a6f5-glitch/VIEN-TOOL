@@ -90,7 +90,7 @@ await t('Beranda folders fold open and closed with file rows inside', async () =
 
 await t('"Lanjutkan menerjemah" opens the Editor on the first unfinished file with the todo filter', async () => {
   await pg.click(tid('home-continue'));
-  await pg.waitForFunction(() => location.hash === '#/editor' && document.querySelector('[data-testid="entry-card"]'));
+  await pg.waitForFunction(() => location.hash === '#/editor' && document.querySelector('[data-testid="editor-row"]'));
   const s = await pg.evaluate(async () => {
     const { S } = await import('/ui/state.js');
     const P = await import('/core/project.js');

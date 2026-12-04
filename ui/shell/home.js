@@ -124,7 +124,6 @@ export function Home() {
     S.status = 'todo';
     S.q = '';
     S.onlyChoices = false;
-    S.page = 1;
     navigate('editor');
   };
 

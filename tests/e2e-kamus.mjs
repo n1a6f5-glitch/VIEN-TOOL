@@ -1,4 +1,4 @@
-// Browser checks for the new dictionary screen (#/kamus-baru): glossary table and text, speaker names and undo, VNDB.
+// Browser checks for the dictionary screen (#/kamus): glossary table and text, speaker names and undo, VNDB.
 // Run: node tests/e2e-kamus.mjs (part of npm run smoke). VNDB is answered by a fake route.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -35,7 +35,7 @@ pg.on('pageerror', e => errors.push(String(e)));
 const openKamus = async (tab = 'terms') => {
   await pg.evaluate(() => { location.hash = '#/beranda'; });
   await pg.waitForSelector(tid('home-import'));
-  await pg.evaluate(() => { location.hash = '#/kamus-baru'; });
+  await pg.evaluate(() => { location.hash = '#/kamus'; });
   await pg.click('#kamus-' + tab);
 };
 const seed = (script, glossary = {}) => pg.evaluate(async ([text, g]) => {

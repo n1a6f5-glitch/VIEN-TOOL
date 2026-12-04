@@ -8,8 +8,7 @@ Daftar teks yang tampil di UI tetapi sengaja tidak diterjemahkan pada F2-F. Lite
 | String | Alasan |
 |---|---|
 | `Fix All Tags`, `Fix All Tags (seluruh proyek)` | Nama fitur yang disebut prompt F2-D/F3 dan dicari di palet perintah. |
-| `Find & Replace` | Nama fitur (judul modal, tombol, palet); layar F3 memakai nama yang sama. |
-| `Editor & QC` | Nama subtab lama yang tersembunyi; Editor dan QC istilah teknis. |
+| `Find & Replace` | Nama fitur (judul sheet dan palet). |
 | `Regex` | Istilah teknis tanpa padanan lazim. |
 | `Log`, `Backup`, `Batch`, `QC`, `Build`, `Repack`, `Pack`, `Patch`, `Wrap`, `Speaker`, `Snapshot`, `Draft`, `Flag`, `Script`, `Engine` | Istilah teknis yang dipakai komunitas fan-translation; aturan F2 membiarkannya. |
 | `Kirikiri / KAG`, `Artemis Engine`, `VNTextPatch`, `VNDB`, `SCN`, `AST`, `PSB`, `ZIP`, `CRLF`, `ASCII`, `JP`, `TL` | Nama engine, format, layanan, atau singkatan. |

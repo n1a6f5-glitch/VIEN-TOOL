@@ -5,6 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { waitRoute } from './wait.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 
 const root = path.resolve('.');
@@ -23,15 +24,6 @@ const base = `http://localhost:${srv.address().port}/`;
 let pass = 0, fail = 0;
 const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('FAIL  ' + n + '\n     ' + String(e.message).split('\n').slice(0, 20).join('\n     ')); } };
 const assert = (ok, msg) => { if (!ok) throw new Error(msg); };
-
-async function waitRoute(pg, id) {
-  await pg.waitForFunction(r => {
-    if (location.hash !== '#/' + r) return false;
-    const host = document.querySelector(`.legacy-host[data-route="${r}"]`);
-    if (host) return host.querySelector('.container') && host.querySelector('.container').childElementCount > 0;
-    return !!document.querySelector('#view .v-page:not([aria-busy])');
-  }, id, { timeout: 10000 });
-}
 
 const b = await chromium.launch();
 for (const colorScheme of ['light', 'dark']) {

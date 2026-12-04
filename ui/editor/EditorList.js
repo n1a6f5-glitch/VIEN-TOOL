@@ -1,5 +1,5 @@
 // ui/editor/EditorList.js — the editor screen: virtual list of entries with jump-to-row controls.
-// No props. The scope and filters live in S (fid, folder, status, q, onlyChoices), shared with the old screens.
+// No props. The scope and filters live in S (fid, folder, status, q, onlyChoices), shared with Cek and the old Batch screen.
 // It reloads after a filter change and after bulk actions (appStore.dataRev), never after a single row is saved.
 import { html, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from '../components/preact.js';
 import { Button, Sheet, VirtualList } from '../components/index.js';
@@ -63,7 +63,7 @@ function List({ pid }) {
   const shown = useRef(null);
   const jump = useRef(-1);
   const activeRef = useRef(null);
-  // The row asked for in the address (#/editor-baru?gid=12), opened once.
+  // The row asked for in the address (#/editor?gid=12), opened once.
   const wanted = useRef(parseInt(hashParam('gid'), 10) || 0);
   const goToRef = useRef(null);
   activeRef.current = active;

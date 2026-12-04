@@ -40,32 +40,6 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   gap: 14px;
 }
 
-/* Sub-tabs inside Translate */
-.subtabs {
-  display: inline-flex;
-  gap: 4px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 3px;
-  align-self: flex-start;
-}
-.subtab {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  padding: 6px 14px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 12.5px;
-  font-weight: 500;
-}
-.subtab.on {
-  background: var(--surface-3);
-  color: var(--text);
-  font-weight: 600;
-}
-
 /* Form Controls */
 .field-group { display: flex; flex-direction: column; gap: 6px; }
 .field-label { font-size: 12px; font-weight: 500; color: var(--text-muted); }
@@ -140,19 +114,6 @@ textarea.inp {
 }
 .btn.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.18); border-color: var(--red); }
 
-.chip-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.chip {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 4px 10px;
-  border-radius: 5px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.chip:hover { color: var(--text); border-color: var(--border-strong); }
-.chip.on { background: var(--accent-dim); color: var(--accent); border-color: rgba(16, 185, 129, 0.4); font-weight: 600; }
-
 /* Panels & Tables */
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 @media (max-width: 860px) { .grid-2 { grid-template-columns: 1fr; } }
@@ -214,21 +175,6 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; background: var(--accent); }
 .dot.warn { background: var(--amber); }
 .dot.error { background: var(--red); }
-
-/* Editor Cards */
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
-.card.done { border-left: 2px solid var(--accent); }
-.card.flag { border-left: 2px solid var(--red); }
-.card.draft { border-left: 2px solid var(--amber); }
-.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
-.card-src { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 13px; margin-bottom: 7px; white-space: pre-wrap; word-break: break-word; }
-.card textarea { width: 100%; min-height: 54px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 13px; resize: vertical; outline: none; }
-.card textarea:focus { border-color: var(--accent); }
-.tag { display: inline-block; font-family: var(--mono); font-size: 11px; background: var(--surface-3); border: 1px solid var(--border-strong); color: #93c5fd; padding: 0 4px; border-radius: 3px; margin: 0 1px; }
-
-.vn-box { background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 8px; padding: 12px 14px; }
-.vn-plate { display: inline-block; font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 4px; background: var(--surface-3); border: 1px solid var(--border); margin-bottom: 6px; }
-.vn-text { font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
 
 .prog-box { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
 .prog-bar { height: 5px; background: var(--surface-3); border-radius: 99px; overflow: hidden; margin-top: 7px; }

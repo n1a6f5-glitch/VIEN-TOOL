@@ -1,4 +1,4 @@
-// Browser checks for the new Editor (#/editor-baru): autosave, draft recovery, bulk actions, context, large lists.
+// Browser checks for the Editor (#/editor): autosave, draft recovery, bulk actions, context, large lists.
 // Run: node tests/e2e-editor.mjs (part of npm run smoke).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -36,7 +36,7 @@ const savedText = gid => row(gid).locator(`${tid('editor-save-indicator')}:has-t
 const openEditor = async () => {
   await pg.evaluate(() => { location.hash = '#/beranda'; });
   await pg.waitForSelector(tid('editor'), { state: 'detached' });
-  await pg.evaluate(() => { location.hash = '#/editor-baru'; });
+  await pg.evaluate(() => { location.hash = '#/editor'; });
   await pg.waitForSelector(tid('editor-row'));
 };
 const reload = async () => { await pg.reload(); await pg.waitForSelector(tid('editor-row')); };
@@ -128,18 +128,14 @@ await t('a failed save says so, keeps the text, and "Coba lagi" saves it', async
 
 await t('Replace all right after typing wins over the pending draft', async () => {
   await tl(5).fill('kucing hitam');
-  // No wait, and no blur: the modal opens and replaces within the debounce time.
+  // No wait, and no blur: the replace starts within the debounce time, as any bulk action does.
   await pg.evaluate(async () => {
     const P = await import('/core/project.js');
-    const { ctx } = await import('/ui/state.js');
-    const { openFindReplaceModal } = await import('/ui/modal.js');
-    openFindReplaceModal(await P.listFiles(ctx.store, ctx.proj.id));
-    document.querySelector('[data-testid="fr-find"]').value = 'kucing';
-    document.querySelector('[data-testid="fr-replace"]').value = 'anjing';
-    document.querySelector('[data-testid="fr-apply"]').click();
+    const { withBusy } = await import('/ui/dom.js');
+    const { ctx, markDataChanged } = await import('/ui/state.js');
+    await withBusy('Mengganti…', () => P.replaceInTranslations(ctx.store, ctx.proj.id, { findText: 'kucing', replaceText: 'anjing' }));
+    markDataChanged();
   });
-  await pg.waitForFunction(() => document.querySelector('[data-testid="fr-result"]').textContent.includes('1 baris'));
-  await pg.click(tid('fr-close'));
   await pg.waitForFunction(() => document.querySelector('[data-gid="5"] [data-testid="editor-tl"]').value === 'anjing hitam');
   await pg.waitForTimeout(1000);
   assert((await entryOf(5)).tgt === 'anjing hitam', (await entryOf(5)).tgt);
@@ -567,7 +563,7 @@ await t('phone: a tap opens the focus sheet; type, move, finish; it stays above 
     const P = await import('/core/project.js');
     const { ctx } = await import('/ui/state.js');
     await P.addFile(ctx.store, ctx.proj.id, 'a.ks', new TextEncoder().encode('*start\n' + Array.from({ length: 6 }, (_, i) => `「行${i}」[l][r]`).join('\n')), {});
-    location.hash = '#/editor-baru';
+    location.hash = '#/editor';
   });
   const sheet = ph.locator(`${tid('editor-focus')}[open]`), field = sheet.locator(tid('editor-tl'));
   const at = gid => sheet.locator(`${tid('editor-row')}[data-gid="${gid}"]`).waitFor();
@@ -633,8 +629,8 @@ await t('import, translate and finish a script with the keyboard alone', async (
   await pg.keyboard.press('Enter');
   await (await chooser).setFiles({ name: 'k.ks', mimeType: 'text/plain', buffer: Buffer.from('*start\n「一」[l][r]\n「二」[l][r]\n「三」[l][r]\n') });
   await waitAsync(pg, async () => (await import('/ui/state.js')).ctx.proj.stats.total === 3);
-  // The new Editor has no menu item before F3-G.
-  await pg.evaluate(() => { location.hash = '#/editor-baru'; });
+  await tabTo('nav-editor');
+  await pg.keyboard.press('Enter');
   await pg.waitForSelector(tid('editor-row'));
   await pg.keyboard.press('Control+f');
   await tabTo('editor-tl');

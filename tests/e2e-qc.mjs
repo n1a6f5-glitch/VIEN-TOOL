@@ -1,4 +1,4 @@
-// Browser checks for the new check screen (#/cek-baru): issue groups, repairs and undo, result upkeep, AI batch.
+// Browser checks for the check screen (#/cek): issue groups, repairs and undo, result upkeep, AI batch.
 // Run: node tests/e2e-qc.mjs (part of npm run smoke).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -36,7 +36,7 @@ const go = async hash => {
   await pg.waitForSelector(tid('home-import'));
   await pg.evaluate(h => { location.hash = h; }, hash);
 };
-const openQc = async () => { await go('#/cek-baru'); await pg.waitForSelector(tid('qc')); };
+const openQc = async () => { await go('#/cek'); await pg.waitForSelector(tid('qc')); };
 const groupCount = id => pg.locator(`${tid('qc-group-' + id)} ${tid('qc-count')}`).textContent();
 const countIs = (id, n) => pg.locator(`${tid('qc-group-' + id)} ${tid('qc-count')}`, { hasText: new RegExp(`^${n}$`) }).waitFor();
 const issue = gid => pg.locator(`${tid('qc-issue')}[data-gid="${gid}"]`);

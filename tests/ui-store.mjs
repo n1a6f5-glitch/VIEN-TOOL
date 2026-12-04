@@ -1,7 +1,7 @@
 // Node checks for the shell store (ui/store.js) and the pure parts of the hash router (ui/router.js).
 import assert from 'node:assert/strict';
 import { createStore } from '../ui/store.js';
-import { ROUTES, parseHash, routeFromLegacy, routeForLegacyState, initialRoute, legacyFor } from '../ui/router.js';
+import { ROUTES, parseHash, routeFromLegacy, initialRoute, legacyFor } from '../ui/router.js';
 import { groupByFolder, firstUnfinished } from '../ui/shell/home-data.js';
 import { filterCommands, isPaletteKey } from '../ui/shell/commands.js';
 import { diffText, tagUse, wrapPreview } from '../ui/editor/text-tools.js';
@@ -104,18 +104,9 @@ await t('router: old screen keys map to routes', async () => {
   assert.equal(routeFromLegacy('bogus'), null);
 });
 
-await t('router: editor and cek both open translate/editor', async () => {
-  assert.deepEqual(legacyFor('editor'), { tool: 'translate', subtab: 'editor' });
-  assert.deepEqual(legacyFor('cek'), { tool: 'translate', subtab: 'editor' });
-  assert.equal(legacyFor('beranda'), null);
-  assert.equal(legacyFor('pengaturan'), null);
-});
-
-await t('router: legacy state change keeps a route that already shows the screen', async () => {
-  assert.equal(routeForLegacyState('cek', 'translate', 'editor'), 'cek');
-  assert.equal(routeForLegacyState('arsip', 'extract', 'batch'), 'impor');
-  assert.equal(routeForLegacyState('batch', 'translate', 'glossary'), 'kamus');
-  assert.equal(routeForLegacyState('beranda', 'repack', null), 'build');
+await t('router: only Impor, Batch, Build and Arsip still show an old screen', async () => {
+  assert.deepEqual(ROUTES.filter(r => legacyFor(r.id)).map(r => [r.id, legacyFor(r.id)]),
+    [['impor', 'extract'], ['batch', 'translate'], ['build', 'repack'], ['arsip', 'archive']]);
 });
 
 await t('router: initial route migrates vien.tool/vien.subtab once and keeps the old keys', async () => {

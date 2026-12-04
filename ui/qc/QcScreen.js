@@ -28,7 +28,7 @@ const view = { pid: '', group: '', id: '' };
 
 function toEditor(gid) {
   Object.assign(S, { status: '', q: '', onlyChoices: false });
-  navigate('editor-baru', { query: 'gid=' + gid });
+  navigate('editor', { query: 'gid=' + gid });
 }
 
 // The chosen row as it is in the database; read again after bulk actions.

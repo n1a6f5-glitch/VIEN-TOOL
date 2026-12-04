@@ -119,7 +119,7 @@ await t('the scope can be one file, without changing the editor\'s filter', asyn
 });
 
 await t('text typed a moment ago is in the preview', async () => {
-  await pg.evaluate(() => { location.hash = '#/editor-baru'; });
+  await pg.evaluate(() => { location.hash = '#/editor'; });
   await pg.locator(`[data-gid="1"] ${tid('editor-tl')}`).fill('zebra');
   await open();
   await pg.keyboard.type('zebra');

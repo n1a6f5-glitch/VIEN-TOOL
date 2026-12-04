@@ -11,7 +11,7 @@ import * as P from '../../core/project.js';
 import { lsSet, logOut, toast, withBusy } from '../dom.js';
 import { ctx, markDataChanged, render as redraw, setLegacyNavigator } from '../state.js';
 import { backupWorkspace } from '../workspace-actions.js';
-import { ROUTES, routeInfo, navigate, currentRoute, routeForLegacyState, useRoute } from '../router.js';
+import { ROUTES, routeInfo, navigate, currentRoute, routeFromLegacy, useRoute } from '../router.js';
 import { dismissToast } from '../components/toast.js';
 import { Header, ProjectSheet } from './header.js';
 import { LogSheet } from './log-sheet.js';
@@ -31,11 +31,10 @@ const BOTTOM = ['beranda', 'editor', 'batch', 'cek', 'build'];
 const MORE = ['impor', 'kamus', 'arsip', 'pengaturan'];
 const WIDE = '(min-width: 900px)';
 
-// An old screen that switches screens (S.tool / S.subtab + render()) becomes a route change.
-setLegacyNavigator((tool, subtab) => {
-  const cur = currentRoute();
-  const target = routeForLegacyState(cur, tool, subtab);
-  if (!target || target === cur) return false;
+// An old screen that switches screens (S.tool + render()) becomes a route change.
+setLegacyNavigator(tool => {
+  const target = routeFromLegacy(tool);
+  if (!target || target === currentRoute()) return false;
   navigate(target);
   return true;
 });
@@ -86,8 +85,7 @@ function ToastView() {
   return null;
 }
 
-// Commands of the palette. Fix All Tags acts on the whole active project, like the Editor's button with
-// "All Files" selected.
+// Commands of the palette. Fix All Tags acts on the whole active project.
 function paletteCommands({ openLog, openProjects, openReplace }) {
   const go = ROUTES.map(r => ({
     id: 'go-' + r.id, label: t('palette.go', { name: t('nav.' + r.id) }), keywords: r.id, run: () => navigate(r.id)
@@ -144,9 +142,9 @@ export function App() {
   let screen;
   if (route === 'beranda') screen = html`<${Home} />`;
   else if (route === 'pengaturan') screen = html`<${Settings} onOpenProjects=${() => setProjOpen(true)} />`;
-  else if (route === 'editor-baru') screen = html`<${EditorList} />`;
-  else if (route === 'cek-baru') screen = html`<${QcScreen} />`;
-  else if (route === 'kamus-baru') screen = html`<${KamusScreen} />`;
+  else if (route === 'editor') screen = html`<${EditorList} />`;
+  else if (route === 'cek') screen = html`<${QcScreen} />`;
+  else if (route === 'kamus') screen = html`<${KamusScreen} />`;
   else screen = html`<${LegacyHost} key=${route} route=${route} />`;
 
   const moreActive = MORE.includes(route);
