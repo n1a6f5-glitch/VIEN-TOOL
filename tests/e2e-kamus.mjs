@@ -85,7 +85,15 @@ await t('terms: add, edit, delete and search; everything is stored without a sav
   await glossaryIs({ 学園: 'akademi', 先輩: 'senior' });
   await pg.fill(tid('glossary-search'), 'senior');
   assert(await pg.locator(tid('glossary-row')).count() === 1, 'search');
+  // A delete asks first; cancelling keeps the term.
   await row('先輩').locator(tid('glossary-delete')).click();
+  await pg.locator(tid('glossary-delete-no')).click();
+  await pg.locator(tid('glossary-delete-confirm')).waitFor({ state: 'hidden' });
+  assert(await row('先輩').count() === 1, 'row removed without a confirmation');
+  await glossaryIs({ 学園: 'akademi', 先輩: 'senior' });
+  await row('先輩').locator(tid('glossary-delete')).click();
+  assert((await pg.locator(tid('glossary-delete-confirm')).textContent()).includes('先輩 = senior'), 'confirmation names the term');
+  await pg.locator(tid('glossary-delete-ok')).click();
   await glossaryIs({ 学園: 'akademi' });
   await pg.fill(tid('glossary-search'), '');
   // An edit that has not left its field is stored when the screen closes, and a reload shows it.

@@ -423,6 +423,25 @@ await t('changed source: the difference is shown; both answers work', async () =
   assert(c.status === 'draft' && c.srcWas === 'おはよう。', JSON.stringify(c));
 });
 
+await t('changed source: a failed "Terjemahan masih cocok" shows a toast and keeps the panel', async () => {
+  await patchRows([[5, { src: 'おはよう！', srcWas: 'おはよう。', tgt: 'Pagi', status: 'flag', note: 'sumber berubah' }]]);
+  await row(5).locator(tid('editor-srcwas')).waitFor();
+  await pg.evaluate(async () => {
+    const { ctx } = await import('/ui/state.js');
+    window.orig = { put: ctx.store.put, batch: ctx.store.batch };
+    ctx.store.put = ctx.store.batch = async () => { throw new Error('disabotase'); };
+  });
+  await row(5).locator(tid('editor-src-ok')).click();
+  await toastHas('Gagal menandai baris #5 masih cocok: disabotase');
+  await pg.evaluate(async () => { Object.assign((await import('/ui/state.js')).ctx.store, window.orig); });
+  assert(await row(5).locator(tid('editor-srcwas')).count() === 1, 'panel gone');
+  assert((await entryOf(5)).srcWas === 'おはよう。', 'database changed');
+  // A pending automatic retry may save it first; either way the answer is stored in the end.
+  await row(5).locator(tid('editor-retry')).click({ timeout: 2000 }).catch(() => {});
+  await row(5).locator(tid('editor-srcwas')).waitFor({ state: 'detached' });
+  assert(!('srcWas' in await entryOf(5)), 'not stored after the retry');
+});
+
 await t('40,000 rows: small DOM, exact jump to a gid and to the next todo', async () => {
   await pg.evaluate(async () => {
     const P = await import('/core/project.js');

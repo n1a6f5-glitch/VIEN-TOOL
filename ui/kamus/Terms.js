@@ -111,6 +111,8 @@ export function Terms({ pid }) {
   const [q, setQ] = useState('');
   const [textOpen, setTextOpen] = useState(false);
   const [asking, setAsking] = useState(false);
+  // The row waiting for a delete confirmation; a deleted term cannot be got back otherwise.
+  const [deleting, setDeleting] = useState(null);
 
   const load = () => readGlossary(pid).then(g => setRows(Object.entries(g).map(([jp, tl]) => makeRow(jp, tl))));
   useEffect(() => { load().catch(err => toastError(t('kamus.tab.terms'), err)); }, [pid, dataRev]);
@@ -137,7 +139,10 @@ export function Terms({ pid }) {
     setRows([makeRow(jp, tl), ...rows]);
     change(g => { g[jp] = tl; });
   };
-  const remove = row => {
+  const remove = () => {
+    const row = deleting;
+    setDeleting(null);
+    if (!row) return;
     row.deleted = true;
     setRows(rows.filter(r => r !== row));
     change(g => { delete g[row.jp]; });
@@ -163,13 +168,18 @@ export function Terms({ pid }) {
     <${AddTerm} taken=${taken} onAdd=${add} />
     <p class="v-muted" data-testid="glossary-count">${t('terms.count', { n: rows.length })}</p>
     ${shown.length ? html`<ul class="v-plain-list v-terms">
-      ${shown.map(r => html`<${TermRow} key=${r.id} row=${r} taken=${taken} onSave=${save} onDelete=${remove} />`)}
+      ${shown.map(r => html`<${TermRow} key=${r.id} row=${r} taken=${taken} onSave=${save} onDelete=${setDeleting} />`)}
     </ul>` : html`<${EmptyState} icon="book" title=${t(rows.length ? 'terms.noMatch' : 'terms.empty')} />`}
     <${TextSheet} open=${textOpen} onClose=${() => setTextOpen(false)} pid=${pid} onImported=${() => { setTextOpen(false); load(); }} />
     <${Dialog} open=${asking} onClose=${() => setAsking(false)} title=${t('terms.applyTitle')} data-testid="glossary-confirm"
       actions=${html`<${Button} onClick=${() => setAsking(false)}>${t('common.cancel')}</${Button}>
         <${Button} variant="primary" onClick=${apply} data-testid="glossary-apply-ok">${t('terms.applyOk')}</${Button}>`}>
       <p>${t('terms.applyBody', { n: todo })}</p>
+    </${Dialog}>
+    <${Dialog} open=${!!deleting} onClose=${() => setDeleting(null)} title=${t('terms.deleteTitle')} data-testid="glossary-delete-confirm"
+      actions=${html`<${Button} onClick=${() => setDeleting(null)} data-testid="glossary-delete-no">${t('common.cancel')}</${Button}>
+        <${Button} variant="danger" onClick=${remove} data-testid="glossary-delete-ok">${t('terms.deleteOk')}</${Button}>`}>
+      <p>${deleting ? t('terms.deleteBody', { jp: deleting.jp, tl: deleting.tl }) : ''}</p>
     </${Dialog}>
   </div>`;
 }

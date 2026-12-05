@@ -152,6 +152,8 @@ export function save(id, { auto = false } = {}) {
       d.sent = null;
       d.state = 'failed';
       logOut(`[ERR] ${t('editor.saveFailed')}: ${errText(err)}`);
+      // The changed-source panel stays as it was, so without a toast the click seems to do nothing.
+      if (d.patch.reviewed) showToast(`${t('editor.srcOkFailed', { gid: '#' + d.gid })}: ${errText(err)}`, { tone: 'error' });
       notify(id);
       return;
     }
