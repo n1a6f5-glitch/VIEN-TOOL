@@ -26,6 +26,7 @@ F6 stretch: hanya bila ada sampel file (tidak ada prompt; minta pemilik).
 | `S1-android-spike.md` | Spike: tulis ke folder game di Android | S (2 sesi + uji di HP) | — | F1 dirilis, HP Android dengan Chrome ≥ 132 |
 | `F2-shell-design-system.md` | Shell + design system | L (7 sesi) | 3.4.0 | F1 dirilis, mockup disetujui |
 | `F3-editor-cek.md` | Editor, Cek, Kamus, Find & Replace | L (8 sesi) | 3.5.0 | F2 dirilis |
+| `F3-I-tanda-baca.md` | Rapikan tanda baca Jepang di terjemahan | S (1 sesi) | 3.5.1 | F3 dirilis |
 | `F4-parser-repack.md` | Parser/repack (core saja) | L (8 sesi) | 3.6.0 | F1 dirilis (boleh paralel F2–F3) |
 | `F5-batch-build.md` | Batch AI + Build Center | L (7 sesi) | 3.7.0 | F3 dan F4 dirilis |
 | `S2-tauri-rust-spike.md` | Spike: Tauri 2 + satu potongan Rust (XP3) | S (3 sesi + uji di Windows) | — | F4 dirilis (F5 sebaiknya sudah); dijalankan di Windows pemilik |
