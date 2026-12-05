@@ -35,6 +35,7 @@ export const appStore = createStore({
   toasts: [],
   log: '',
   logErr: false,                                   // an [ERR] line arrived since the Log was last opened
+  replaceSheet: null,                              // mode of the open Find & Replace sheet: 'replace' | 'punct', or null
   status: { text: '', mode: 'ready' }
 });
 

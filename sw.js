@@ -25,6 +25,7 @@ const SHELL = [
   './core/qc.js',
   './core/search.js',
   './core/services/glossary.js',
+  './core/services/punctuation.js',
   './core/services/replace.js',
   './core/services/review.js',
   './core/services/workspace.js',

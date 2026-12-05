@@ -86,7 +86,7 @@ function ToastView() {
 }
 
 // Commands of the palette. Fix All Tags acts on the whole active project.
-function paletteCommands({ openLog, openProjects, openReplace }) {
+function paletteCommands({ openLog, openProjects, openReplace, openPunct }) {
   const go = ROUTES.map(r => ({
     id: 'go-' + r.id, label: t('palette.go', { name: t('nav.' + r.id) }), keywords: r.id, run: () => navigate(r.id)
   }));
@@ -102,6 +102,7 @@ function paletteCommands({ openLog, openProjects, openReplace }) {
       await redraw();
     }) },
     { id: 'find-replace', label: t('palette.findReplace'), keywords: 'cari ganti', run: openReplace },
+    { id: 'punct', label: t('palette.punct'), keywords: 'tanda baca titik koma jepang', run: openPunct },
     { id: 'theme-light', label: t('palette.theme.light'), keywords: 'theme light', run: () => setDisplayPref('theme', 'light') },
     { id: 'theme-dark', label: t('palette.theme.dark'), keywords: 'theme dark', run: () => setDisplayPref('theme', 'dark') },
     { id: 'theme-auto', label: t('palette.theme.auto'), keywords: 'theme auto sistem', run: () => setDisplayPref('theme', 'auto') },
@@ -117,7 +118,9 @@ export function App() {
   const [projOpen, setProjOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [replaceOpen, setReplaceOpen] = useState(false);
+  // The sheet is opened from here and from the Cek screen, so its mode lives in the app store.
+  const replaceMode = useStore(s => s.replaceSheet);
+  const setReplaceMode = m => appStore.set({ replaceSheet: m });
 
   useEffect(() => { lsSet('vien.route', route); }, [route]);
   useEffect(() => {
@@ -128,7 +131,7 @@ export function App() {
       } else if (isReplaceKey(e)) {
         // Also inside a dialog, where the browser would open its history.
         e.preventDefault();
-        if (!document.querySelector('dialog[open]') && !document.querySelector('.modal-bg')) setReplaceOpen(true);
+        if (!document.querySelector('dialog[open]') && !document.querySelector('.modal-bg')) setReplaceMode('replace');
       }
     };
     document.addEventListener('keydown', onKey);
@@ -136,7 +139,7 @@ export function App() {
   }, []);
 
   const openLog = () => { appStore.set({ logErr: false }); setLogOpen(true); };
-  const commands = paletteCommands({ openLog, openProjects: () => setProjOpen(true), openReplace: () => setReplaceOpen(true) });
+  const commands = paletteCommands({ openLog, openProjects: () => setProjOpen(true), openReplace: () => setReplaceMode('replace'), openPunct: () => setReplaceMode('punct') });
   const fromMore = () => setMoreOpen(false);
 
   let screen;
@@ -173,7 +176,7 @@ export function App() {
     <${ProjectSheet} open=${projOpen} onClose=${() => setProjOpen(false)} />
     <${LogSheet} open=${logOpen} onClose=${() => setLogOpen(false)} />
     <${Palette} open=${paletteOpen} onClose=${() => setPaletteOpen(false)} commands=${commands} />
-    <${ReplaceSheet} open=${replaceOpen} onClose=${() => setReplaceOpen(false)} />
+    <${ReplaceSheet} open=${!!replaceMode} mode=${replaceMode || 'replace'} onMode=${setReplaceMode} onClose=${() => setReplaceMode(null)} />
     <${ToastView} />
   </div>`;
 }
