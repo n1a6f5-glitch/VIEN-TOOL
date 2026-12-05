@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { waitRoute } from '../tests/wait.mjs';
 import { ROUTES } from '../ui/router.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,15 +25,6 @@ const srv = http.createServer((q, r) => {
   });
 }).listen(0);
 const base = `http://localhost:${srv.address().port}/`;
-
-async function waitRoute(pg, id) {
-  await pg.waitForFunction(r => {
-    if (location.hash !== '#/' + r) return false;
-    const host = document.querySelector(`.legacy-host[data-route="${r}"]`);
-    if (host) return host.querySelector('.container') && host.querySelector('.container').childElementCount > 0;
-    return !!document.querySelector('#view .v-page:not([aria-busy])');
-  }, id, { timeout: 15000 });
-}
 
 async function seed(pg) {
   await pg.evaluate(async () => {

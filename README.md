@@ -15,7 +15,8 @@
   - `components/` — base components (`Button`, `Field`, `Select`, `Tabs`, `Sheet`, `Dialog`, `Toast`, `Progress`, `Chip`/`TagChip`, `StatusBadge`, `Tree`, `VirtualList`, …); `gallery.html` shows them all (dev only, not deployed).
   - `store.js` (reactive store), `router.js` (hash router), `strings.js` (Indonesian UI text), `state.js` (bridge for the older screens).
   - `tokens.css` (design tokens, light/dark, density), `base.css`, `components.css`, `shell.css`; `styles.css` holds the older screens' styles.
-  - `extract.js`, `editor.js`, `batch.js`, `repack.js`, `archive.js`, `modal.js` — the older screens and modals, hosted inside the shell until they are redesigned.
+  - `editor/` (Editor), `qc/` (Cek), `kamus/` (glossary, speakers, VNDB), `ganti/` (Find & Replace) — the redesigned work screens.
+  - `extract.js`, `batch.js`, `repack.js`, `archive.js`, `modal.js` — the older screens and modals, hosted inside the shell until they are redesigned.
 - `vendor/` — third-party files copied verbatim (Preact + htm); versions, sources, licenses and checksums in `vendor/README.md`.
 
 ## Backup Format

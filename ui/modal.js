@@ -1,11 +1,11 @@
-// ui/modal.js – In-app modals: Confirm, Formats registry, Log inspector, Workspaces, Find & Replace.
+// ui/modal.js – In-app modals: Confirm, Formats registry, Log inspector, Workspaces, AI prompt.
 // Display text is Indonesian; strings kept in English are listed in docs/design/strings-kept-en.md.
 import * as P from '../core/project.js';
 import { ARCHIVE_HANDLERS } from '../core/archives/index.js';
 import { formatLog } from '../core/log.js';
 import { formatSnapshotTime } from '../core/snapshot.js';
-import { h, toast, toastError, copyText, withBusy, logOut } from './dom.js';
-import { ctx, render, markQcDirty } from './state.js';
+import { h, toast, copyText, withBusy, logOut } from './dom.js';
+import { ctx, render, markDataChanged, markQcDirty } from './state.js';
 import { createWorkspace, backupWorkspace, restoreWorkspace, deleteWorkspace } from './workspace-actions.js';
 
 export function confirmModal({ title = 'Konfirmasi', message = '', confirmLabel = 'Lanjutkan', danger = false } = {}) {
@@ -155,7 +155,7 @@ function snapshotList(close) {
           const pid = await mgr.restoreSnapshot(ctx.store, proj.id, s.name);
           ctx.proj = await P.ensureMigrated(ctx.store, pid);
           localStorage.setItem('vien.pid', pid);
-          markQcDirty();
+          markDataChanged();
           toast(`Dipulihkan sebagai "${ctx.proj.name}"`);
           close();
           await render();
@@ -229,148 +229,6 @@ export async function openWorkspaceModal() {
   );
   document.addEventListener('keydown', onKey);
   document.body.append(bg);
-}
-
-export function openFindReplaceModal(files) {
-  let changed = false, closed = false, busy = false, seq = 0, timer = null;
-  const onKey = e => { if (e.key === 'Escape') close(); };
-  const close = () => {
-    if (closed) return;
-    closed = true; clearTimeout(timer);
-    document.removeEventListener('keydown', onKey); bg.remove();
-    if (changed) render();
-  };
-
-  const findInp = h('input', { class: 'inp grow', placeholder: 'Cari…', 'data-testid': 'fr-find' });
-  const repInp = h('input', { class: 'inp grow', placeholder: 'Ganti dengan…', 'data-testid': 'fr-replace' });
-  const regexChk = h('input', { type: 'checkbox' });
-  const caseChk = h('input', { type: 'checkbox' });
-  const wordChk = h('input', { type: 'checkbox' });
-  const keepCaseChk = h('input', { type: 'checkbox' });
-  const tlOnlyChk = h('input', { type: 'checkbox' });
-  const targetSel = h('select', { class: 'inp' },
-    h('option', { value: 'tgt' }, 'Terjemahan'),
-    h('option', { value: 'speaker' }, 'Nama speaker')
-  );
-  const scopeSel = h('select', { class: 'inp' },
-    h('option', { value: '' }, 'Seluruh proyek'),
-    ...files.map(f => h('option', { value: f.id }, f.path || f.name))
-  );
-  const info = h('div', { class: 'dim', 'data-testid': 'fr-info' }, 'Ketik kata kunci untuk melihat pratinjau.');
-  const result = h('div', { class: 'dim', 'data-testid': 'fr-result' });
-
-  // Returns null when a single-file scope is selected but cannot be resolved, so a stale or
-  // empty selection never silently widens to the whole project.
-  const buildOpts = () => {
-    const opts = {
-      findText: findInp.value,
-      replaceText: repInp.value,
-      targetField: targetSel.value === 'speaker' ? 'speaker' : 'tgt',
-      regex: regexChk.checked,
-      matchCase: caseChk.checked,
-      exactMatch: wordChk.checked,
-      preserveCase: keepCaseChk.checked,
-      translatedOnly: tlOnlyChk.checked
-    };
-    if (scopeSel.value) {
-      if (!files.some(f => f.id === scopeSel.value)) return null;
-      opts.fid = scopeSel.value;
-    }
-    return opts;
-  };
-
-  const preview = async () => {
-    const my = ++seq;
-    const opts = buildOpts();
-    if (!opts) { info.textContent = 'File yang dipilih sudah tidak ada.'; return; }
-    if (!opts.findText) { info.textContent = 'Ketik kata kunci untuk melihat pratinjau.'; return; }
-    const re = P.buildFindRegex(opts.findText, opts);
-    if (!re) { info.textContent = 'Pola tidak valid.'; return; }
-    const es = await P.listEntries(ctx.store, ctx.proj.id, { fid: opts.fid });
-    if (my !== seq || closed) return;
-    // Mirror the filters of replaceInTranslations so the preview matches what Replace will do.
-    let occ = 0, lines = 0;
-    for (const e of es) {
-      if (opts.translatedOnly && (!e.tgt || !e.tgt.trim())) continue;
-      const text = opts.targetField === 'speaker' ? (e.tgtName || e.name || '') : (e.tgt && e.tgt.trim() ? e.tgt : '');
-      const n = P.countSafeMatches(text, re);
-      if (n) { occ += n; lines++; }
-    }
-    info.textContent = `${occ} kemunculan di ${lines} baris`;
-  };
-  const schedule = () => { clearTimeout(timer); timer = setTimeout(preview, 250); };
-  for (const el of [findInp, repInp]) el.addEventListener('input', schedule);
-  for (const el of [regexChk, caseChk, wordChk, keepCaseChk, tlOnlyChk, targetSel, scopeSel]) el.addEventListener('change', schedule);
-
-  const undoBtn = h('button', { class: 'btn', disabled: true, 'data-testid': 'fr-undo', onclick: async () => {
-    if (busy) return;
-    busy = true; undoBtn.disabled = true;
-    try {
-      const n = await P.undoApply(ctx.store, ctx.proj.id);
-      if (n) { changed = true; markQcDirty(); }
-      ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      result.textContent = `Dikembalikan ${n} baris.`;
-      await preview();
-    } catch (err) { toastError('Urungkan gagal', err); } finally { busy = false; await refreshUndo(); }
-  } }, 'Urungkan');
-  // The stack is shared with Apply batch / Fix tags / speaker rename, so the label says what will be undone.
-  const refreshUndo = async () => {
-    const info = await P.canUndo(ctx.store, ctx.proj.id).catch(() => null);
-    if (closed) return;
-    undoBtn.textContent = info ? `Urungkan: ${info.label}` : 'Urungkan';
-    undoBtn.disabled = !info;
-  };
-  refreshUndo();
-
-  const replaceBtn = h('button', { class: 'btn primary', 'data-testid': 'fr-apply', onclick: async () => {
-    if (busy) return;
-    const opts = buildOpts();
-    if (!opts) return toast('File yang dipilih sudah tidak ada');
-    if (!opts.findText) return toast('Ketik kata kunci dulu');
-    if (!P.buildFindRegex(opts.findText, opts)) return toast('Pola tidak valid');
-    busy = true; replaceBtn.disabled = true;
-    try {
-      const r = await P.replaceInTranslations(ctx.store, ctx.proj.id, opts);
-      if (r.replacedEntries) { changed = true; markQcDirty(); }
-      ctx.proj = await P.ensureMigrated(ctx.store, ctx.proj.id);
-      result.textContent = `Diganti ${r.occurrences} kemunculan di ${r.replacedEntries} baris.`;
-      await preview();
-    } catch (err) { toastError('Ganti gagal', err); } finally { busy = false; replaceBtn.disabled = false; await refreshUndo(); }
-  } }, 'Ganti semua');
-
-  const bg = h('div', {
-    class: 'modal-bg', role: 'dialog', 'aria-modal': 'true',
-    onclick: e => { if (e.target === bg) close(); }
-  },
-    h('div', { class: 'modal-card', 'data-testid': 'modal-find-replace' },
-      h('div', { class: 'modal-head' }, h('h3', {}, 'Find & Replace'), h('button', { class: 'btn sm', onclick: close }, 'Tutup')),
-      h('div', { class: 'container', style: 'gap:10px' },
-        h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Cari'), findInp),
-        h('div', { class: 'field-group' }, h('label', { class: 'field-label' }, 'Ganti dengan'), repInp),
-        h('div', { class: 'btn-row', style: 'flex-wrap:wrap' },
-          h('label', { class: 'chk' }, regexChk, 'Regex'),
-          h('label', { class: 'chk' }, caseChk, 'Cocokkan huruf besar/kecil'),
-          h('label', { class: 'chk' }, wordChk, 'Kata utuh'),
-          h('label', { class: 'chk' }, keepCaseChk, 'Pertahankan huruf besar/kecil'),
-          h('label', { class: 'chk' }, tlOnlyChk, 'Hanya yang sudah diterjemahkan')
-        ),
-        h('div', { class: 'input-row' },
-          h('div', { class: 'field-group grow' }, h('label', { class: 'field-label' }, 'Sasaran'), targetSel),
-          h('div', { class: 'field-group grow' }, h('label', { class: 'field-label' }, 'Cakupan'), scopeSel)
-        ),
-        info,
-        result,
-        h('div', { class: 'btn-row', style: 'justify-content:flex-end' },
-          h('button', { class: 'btn', onclick: close, 'data-testid': 'fr-close' }, 'Tutup'),
-          undoBtn,
-          replaceBtn
-        )
-      )
-    )
-  );
-  document.addEventListener('keydown', onKey);
-  document.body.append(bg);
-  findInp.focus();
 }
 
 export function openPromptModal(proj, lang, onSaved) {

@@ -29,6 +29,18 @@ function Section({ id, title, children }) {
   </section>`;
 }
 
+// Input saved on change. Saving any setting draws the whole screen again, which would put the stored value back over
+// text still being typed, so that text is kept here until its own save is done.
+function SavedInput({ value, onChange, ...rest }) {
+  const [text, setText] = useState(null);
+  const commit = async e => {
+    const typed = e.currentTarget.value;
+    await onChange(e);
+    setText(cur => (cur === typed ? null : cur));
+  };
+  return html`<${Input} value=${text ?? value} onInput=${e => setText(e.currentTarget.value)} onChange=${commit} ...${rest} />`;
+}
+
 function useSaved() {
   const [n, setN] = useState(0);
   const timer = useRef(null);
@@ -153,7 +165,7 @@ export function Settings({ onOpenProjects }) {
     </div>
 
     <${Section} id="project" title=${t('settings.project')}>
-      <${Input} id="set-name" label=${t('settings.name')} value=${p.name} onChange=${onName} data-testid="settings-name" />
+      <${SavedInput} id="set-name" label=${t('settings.name')} value=${p.name} onChange=${onName} data-testid="settings-name" />
       <div class="v-row">
         <${Button} icon="folder" onClick=${onOpenProjects} data-testid="settings-switch">${t('settings.switch')}</${Button}>
         <${Button} icon="export" onClick=${() => backupWorkspace(p.id)} data-testid="settings-backup">${t('settings.backup')}</${Button}>
@@ -178,16 +190,16 @@ export function Settings({ onOpenProjects }) {
       <${Select} id="set-quote" label=${t('settings.quote')} value=${s.quoteMode || 'keep'} onChange=${e => save({ quoteMode: val(e) })}
         data-testid="settings-quote"
         options=${opts([['keep', t('settings.quote.keep')], ['ascii', t('settings.quote.ascii')], ['curly', t('settings.quote.curly')]])} />
-      <${Input} id="set-batch" type="number" min="10" label=${t('settings.batchSize')} value=${s.batchSize || 300}
+      <${SavedInput} id="set-batch" type="number" min="10" label=${t('settings.batchSize')} value=${s.batchSize || 300}
         onChange=${onBatchSize} data-testid="settings-batch-size" />
     </${Section}>
 
     <${Section} id="wrap" title=${t('settings.wrap')}>
-      <${Input} id="set-wrap" type="number" min="0" label=${t('settings.wrapWidth')} hint=${t('settings.wrapWidthHint')}
+      <${SavedInput} id="set-wrap" type="number" min="0" label=${t('settings.wrapWidth')} hint=${t('settings.wrapWidthHint')}
         value=${s.wrapWidth || 0} onChange=${onWrapWidth} data-testid="settings-wrap-width" />
       <${Select} id="set-wrapsep" label=${t('settings.wrapSep')} value=${s.wrapSep || 'auto'} onChange=${e => save({ wrapSep: val(e) })}
         data-testid="settings-wrap-sep" options=${WRAP_SEPS.map(v => ({ value: v, label: t('settings.wrapSep.' + v) }))} />
-      ${(s.wrapSep || 'auto') === 'custom' ? html`<${Input} id="set-wrapsep-custom" label=${t('settings.wrapSepCustom')}
+      ${(s.wrapSep || 'auto') === 'custom' ? html`<${SavedInput} id="set-wrapsep-custom" label=${t('settings.wrapSepCustom')}
         hint=${t('settings.wrapSepCustomHint')} value=${s.wrapSepCustom || ''} onChange=${e => save({ wrapSepCustom: val(e) })}
         data-testid="settings-wrap-sep-custom" />` : null}
     </${Section}>

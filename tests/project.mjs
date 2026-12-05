@@ -486,6 +486,36 @@ const astWithEn = async () => {
 };
 const rowsOf = async (st, pid) => (await P.listEntries(st, pid)).map(e => [e.idx, e.gid, e.tgt, e.tgtName, e.status]);
 
+const SCN2 = buildPsb(O([['scenes', C(O([['title', S('t')], ['texts', C(
+  C(S('太郎'), C(C(NUL, S('こんにちは'), I(5)), C(S('Taro'), S('Hello'), I(5)))),
+  C(S('花子'), C(C(NUL, S('おはよう'), I(4)), C(S('Hanako'), S('Morning'), I(7))))
+)]]))]]));
+const VJ_NOISE = JSON.stringify([...Array(12).fill({ message: 'bg001' }), { name: '花子', message: 'やあ' }]);
+
+await t('glossary: reapply extracts with the options of the import (SCN slot, AST language, VNTP filter)', async () => {
+  const st = createMemoryStore(), p = await P.createProject(st, 'x');
+  for (const [name, text] of CASES) await P.addFile(st, p.id, name, enc(text));
+  const { file: scn } = await P.addFile(st, p.id, 'f.ks.scn', SCN2, { scnLang: 1 });
+  const { file: ast } = await P.addFile(st, p.id, 'g.ast', enc(AST3), { astLang: 'en' });
+  const { file: vntp } = await P.addFile(st, p.id, 'h.json', enc(VJ_NOISE), { vntpFilter: true });
+  assert.equal(scn.meta.scnLang, 1);
+  assert.ok(vntp.entryCount < 13, 'the filter skipped lines');
+  const all = async () => [await st.where('entries', 'pid', p.id), await st.where('blobs', 'pid', p.id), await P.listFiles(st, p.id)];
+  const before = structuredClone(await all());
+  assert.equal(await P.reapplyGlossary(st, p.id), 0, 'empty glossary');
+  assert.deepEqual(await all(), before);
+
+  await P.setGlossary(st, p.id, { Morning: 'Pagi', やあ: 'hei', まいります: 'pergi', しかた: 'cara' });
+  assert.equal(await P.reapplyGlossary(st, p.id), 7, 'b.txt, d.ast, e.json, f.ks.scn, g.ast (2), h.json');
+  const src = async f => (await P.listEntries(st, p.id, { fid: f.id })).map(e => [e.name, e.src]);
+  assert.deepEqual(await src(scn), [['Taro', 'Hello'], ['Hanako', 'Pagi']]);
+  assert.equal((await src(vntp)).length, vntp.entryCount);
+  const [e] = await P.listEntries(st, p.id, { fid: ast.id });
+  await P.setTranslation(st, e.id, { tgt: 'Off I go.', status: 'done' });
+  const out = dec((await P.repackFile(st, ast.id)).bytes);
+  assert.ok(out.includes('「しかたない」') && out.includes('Off I go.'), out);
+});
+
 await t('re-import: AST language switch takes translations from the file, then keeps them on the next re-import', async () => {
   const enBytes = await astWithEn();
   const st = createMemoryStore(), p = await P.createProject(st, 'ast-lang');
@@ -578,6 +608,16 @@ for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', 
     assert.deepEqual([r.report.kept, r.report.flagged, r.report.orphaned, r.report.added, r.report.removed], [2, 1, 1, 1, 1]);
     assert.deepEqual(r.report.samples.orphaned, [{ idx: es[3].idx, src: '「そうですね、散歩しましょう」', tgt: RE_TL[3] }]);
     await countersMatch(st, p.id, 'similar + orphan');
+    // Without `reviewed`, only `done` counts as a review.
+    await P.setTranslation(st, sim.id, { status: 'draft' });
+    let again = await st.get('entries', sim.id);
+    assert.deepEqual([again.status, again.srcWas, again.note], ['draft', '「こんにちは」', 'sumber berubah, periksa ulang']);
+    await P.setTranslation(st, sim.id, { status: 'draft', reviewed: true });
+    again = await st.get('entries', sim.id);
+    assert.deepEqual([again.status, 'srcWas' in again, 'note' in again, again.tgt], ['draft', false, false, RE_TL[1]]);
+    await countersMatch(st, p.id, 'reviewed as draft');
+    await st.put('entries', sim);
+    await P.recount(st, p.id);
     // Reviewing the carried translation clears its srcWas and the re-import note, but no other note.
     await P.setTranslation(st, sim.id, { status: 'done' });
     const reviewed = await st.get('entries', sim.id);
@@ -785,6 +825,57 @@ for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', 
     assert.equal(await P.undoApply(st, p.id), 1);
     assert.equal((await st.get('entries', es[2].id)).tgt, 'Halo');
     await countersMatch(st, p.id, 'undo after failures');
+  });
+}
+
+// 花子 and 華子 share a translated name; the second line of 花子 stays untranslated, so reapplying renames it.
+const TXT_SPK = '【花子】\n「一」\n【花子】\n「二」\n【華子】\n「三」\n【Hana】\n「四」\n';
+for (const [label, mk] of [['memory', () => createMemoryStore()], ['indexeddb', () => createIdbStore('vien-speaker-' + (++histSeq))]]) {
+  const open = async () => {
+    const st = mk(), p = await P.createProject(st, 'Speaker');
+    await P.addFile(st, p.id, 'b.txt', enc(TXT_SPK));
+    await P.setTranslation(st, (await P.listEntries(st, p.id))[0].id, { tgt: 'Satu' });
+    const state = async () => [(await P.listEntries(st, p.id)).map(e => [e.name, e.src, e.tgtName]), (await st.get('projects', p.id)).glossary];
+    return { st, pid: p.id, state, names: async () => (await P.listEntries(st, p.id)).map(e => e.tgtName) };
+  };
+
+  await t(`${label}: renaming a speaker again reaches every line of that speaker and no other speaker`, async () => {
+    const { st, pid, names } = await open();
+    await P.renameSpeakerGlobally(st, pid, '花子', 'Hanako');
+    await P.renameSpeakerGlobally(st, pid, '華子', 'Hanako');
+    assert.deepEqual(await names(), ['Hanako', 'Hanako', 'Hanako', '']);
+    assert.equal(await P.renameSpeakerGlobally(st, pid, '花子', 'Hana'), 2);
+    assert.deepEqual(await names(), ['Hana', 'Hana', 'Hanako', '']);
+  });
+
+  await t(`${label}: undoing a speaker rename restores names, source text and glossary`, async () => {
+    const { st, pid, state } = await open();
+    const states = [await state()];
+    for (const name of ['Hanako', 'Hana', '']) {
+      await P.renameSpeakerGlobally(st, pid, '花子', name);
+      states.push(await state());
+    }
+    for (let i = 2; i >= 0; i--) {
+      assert.ok(await P.undoApply(st, pid) > 0);
+      assert.deepEqual(await state(), states[i], 'back to step ' + i);
+    }
+    // A term edited after the rename is the user's newer choice.
+    await P.renameSpeakerGlobally(st, pid, '花子', 'Hanako');
+    await P.setGlossary(st, pid, { 花子: 'Hana-chan' });
+    await P.undoApply(st, pid);
+    assert.deepEqual((await st.get('projects', pid)).glossary, { 花子: 'Hana-chan' });
+  });
+
+  await t(`${label}: a rename recorded before the glossary was kept restores the lines only`, async () => {
+    const { st, pid, state, names } = await open();
+    await P.renameSpeakerGlobally(st, pid, '花子', 'Hanako');
+    const [h] = await st.where('history', 'pid', pid);
+    delete h.glossary;
+    await st.put('history', h);
+    const [rows, glossary] = await state();
+    assert.equal(await P.undoApply(st, pid), 2);
+    assert.deepEqual(await names(), ['', '', '', '']);
+    assert.deepEqual(await state(), [rows.map(([n, s]) => [n, s, '']), glossary]);
   });
 }
 

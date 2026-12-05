@@ -60,7 +60,7 @@ export function Tree({ nodes = [], expanded = new Set(), onToggle, selected, onS
         onClick=${() => { if (r.kids) onToggle && onToggle(r.node.id, !open); onSelect && onSelect(r.node.id, r.node); }}>
         <span class="v-tree-twisty">${r.kids ? html`<${Icon} name=${open ? 'chevron' : 'chevronRight'} size="sm" />` : null}</span>
         <${Icon} name=${r.node.icon || (r.kids ? 'folder' : 'file')} size="sm" />
-        <span class="v-tree-label">${r.node.label}</span>
+        <span class="v-tree-label" title=${r.node.label}>${r.node.label}</span>
         ${r.node.meta ? html`<span class="v-tree-meta">${r.node.meta}</span>` : null}
         ${r.node.badge || null}
       </div>`;

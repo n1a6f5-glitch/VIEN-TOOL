@@ -102,6 +102,11 @@ export function setStatus(text, mode = 'ready') {
 //   withBusy(btn, busyLabel, fn)  — button mode: disables the button and shows a spinner + busyLabel inside it.
 //     Unlike overlay mode, errors propagate to the caller; existing callers rely on that.
 let busyActive = false;
+// fn() → promise or null. Runs before the action of every withBusy call, so unsaved editor text is stored
+// first and cannot overwrite the action's result afterwards. Null keeps the action in the same tick.
+let beforeBusy = null;
+export function setBeforeBusy(fn) { beforeBusy = fn; }
+
 export async function withBusy(btn, busyLabel, fn) {
   if (typeof btn === 'string') return withBusyOverlay(btn, busyLabel, fn || {});
   const prevText = btn ? btn.textContent : '';
@@ -116,6 +121,8 @@ export async function withBusy(btn, busyLabel, fn) {
   }
   setStatus(busyLabel || 'Memproses…', 'busy');
   try {
+    const pending = beforeBusy && beforeBusy();
+    if (pending) await pending;
     return await fn();
   } finally {
     if (btn) {
@@ -143,6 +150,8 @@ async function withBusyOverlay(label, fn, { onProgress } = {}) {
     if (onProgress) onProgress(p);
   };
   try {
+    const pending = beforeBusy && beforeBusy();
+    if (pending) await pending;
     return await fn(progress);
   } catch (err) {
     toastError(label.replace(/[….]+$/, ''), err);

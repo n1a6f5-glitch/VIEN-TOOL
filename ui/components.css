@@ -151,6 +151,8 @@
   font: 400 var(--v-fs-12)/18px var(--v-font-mono); background: var(--v-tag-bg); color: var(--v-tag-fg); border: 1px solid var(--v-tag-line);
 }
 .v-tag-btn { min-height: var(--v-touch); min-width: var(--v-touch); padding: 0 var(--v-s3); font-size: 13px; cursor: pointer; vertical-align: middle; }
+.v-tag-used { opacity: .82; border-style: dashed; }
+.v-tag-missing { display: inline-flex; align-items: center; gap: var(--v-s1); border-color: var(--v-tag-fg); }
 .v-tag-btn:hover { border-color: var(--v-tag-fg); }
 .v-tag-btn:focus-visible { outline: 2px solid var(--v-focus); outline-offset: 2px; }
 .v-badge {
@@ -183,7 +185,8 @@
 .v-tree-meta { font-size: var(--v-fs-12); color: var(--v-muted); font-variant-numeric: tabular-nums; }
 
 /* ---------- VirtualList ---------- */
-.v-vlist { position: relative; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--v-line); border-radius: var(--v-radius-lg); background: var(--v-surface); }
+/* The list keeps its own scroll anchor; the browser's would correct the same shift a second time. */
+.v-vlist { position: relative; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; border: 1px solid var(--v-line); border-radius: var(--v-radius-lg); background: var(--v-surface); }
 .v-vlist:focus-visible { outline: 2px solid var(--v-focus); outline-offset: 2px; }
 .v-vlist-inner { position: relative; width: 100%; }
 .v-vlist-row { position: absolute; top: 0; left: 0; right: 0; }

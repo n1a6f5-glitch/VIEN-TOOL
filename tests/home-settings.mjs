@@ -5,6 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { waitAsync } from './wait.mjs';
 
 const root = path.resolve('.');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -89,7 +90,7 @@ await t('Beranda folders fold open and closed with file rows inside', async () =
 
 await t('"Lanjutkan menerjemah" opens the Editor on the first unfinished file with the todo filter', async () => {
   await pg.click(tid('home-continue'));
-  await pg.waitForFunction(() => location.hash === '#/editor' && document.querySelector('[data-testid="entry-card"]'));
+  await pg.waitForFunction(() => location.hash === '#/editor' && document.querySelector('[data-testid="editor-row"]'));
   const s = await pg.evaluate(async () => {
     const { S } = await import('/ui/state.js');
     const P = await import('/core/project.js');
@@ -119,7 +120,7 @@ await t('changing the target language in Pengaturan writes the active project on
   const active = Object.keys(before).find(k => before[k].active);
   const next = before[active].promptLang === 'en' ? 'id' : 'en';
   await pg.selectOption(`select${tid('settings-lang')}`, next);
-  await pg.waitForFunction(async n => {
+  await waitAsync(pg, async n => {
     const { ctx } = await import('/ui/state.js');
     const P = await import('/core/project.js');
     const rec = await ctx.store.get('projects', ctx.proj.id);
@@ -142,12 +143,27 @@ await t('Pengaturan saves each change at once and says "Tersimpan"', async () =>
   await pg.fill(`input${tid('settings-batch-size')}`, '5');
   await pg.locator(`input${tid('settings-batch-size')}`).press('Tab');
   await pg.selectOption(`select${tid('settings-engine')}`, 'artemis');
-  await pg.waitForFunction(async () => {
+  await waitAsync(pg, async () => {
     const { ctx } = await import('/ui/state.js');
     const s = (await ctx.store.get('projects', ctx.proj.id)).settings;
     return s.wrapSep === 'custom' && s.wrapSepCustom === '[n]\\n' && s.batchSize === 10 && s.txtHint === 'artemis';
   });
   assert(await pg.evaluate(async () => (await import('/ui/state.js')).getEnginePrefs().txtHint) === 'artemis', 'getEnginePrefs');
+});
+
+await t('Pengaturan: a value being typed survives the redraw after an earlier change was saved', async () => {
+  await pg.selectOption(`select${tid('settings-quote')}`, 'ascii');
+  await pg.waitForSelector(tid('settings-saved') + ':has-text("Tersimpan")');
+  const size = pg.locator(`input${tid('settings-batch-size')}`);
+  await size.fill('120');
+  // The notice disappears after a while, which draws the screen again.
+  await pg.waitForFunction(x => !(document.querySelector(x) || {}).textContent?.includes('Tersimpan'), tid('settings-saved'));
+  assert(await size.inputValue() === '120', 'typed value replaced by ' + await size.inputValue());
+  await size.press('Tab');
+  await waitAsync(pg, async () => {
+    const { ctx } = await import('/ui/state.js');
+    return (await ctx.store.get('projects', ctx.proj.id)).settings.batchSize === 120;
+  });
 });
 
 await t('Pengaturan: rename shows in the header; theme, density and script size apply to the page', async () => {
@@ -247,9 +263,9 @@ await t('palette runs Fix All Tags and opens Find & Replace on the active projec
   await pg.waitForSelector(`${tid('palette')}[open]`);
   await pg.keyboard.type('find');
   await pg.keyboard.press('Enter');
-  await pg.waitForSelector(tid('modal-find-replace'));
+  await pg.waitForSelector(`${tid('replace-sheet')}[open]`);
   await pg.keyboard.press('Escape');
-  await pg.waitForSelector(tid('modal-find-replace'), { state: 'detached' });
+  await pg.waitForSelector(`${tid('replace-sheet')}[open]`, { state: 'detached' });
 });
 
 await t('no console/page errors', async () => {

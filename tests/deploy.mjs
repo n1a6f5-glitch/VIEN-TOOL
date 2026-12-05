@@ -49,7 +49,7 @@ try {
   await pg.setInputFiles(tid('import-file-input'), 'tests/fixtures/sample.ks');
   await pg.waitForFunction(() => /baris dimuat/.test(document.querySelector('[data-testid="toast"]').textContent), null, { timeout: 10000 });
   await pg.evaluate(() => { location.hash = '#/editor'; });
-  await pg.waitForSelector(tid('entry-card'));
+  await pg.waitForSelector(tid('editor-row'));
   console.log('  ok  sub-path + offline reload + import while offline');
   assert.deepEqual(errs, []);
   console.log('DEPLOY OK');

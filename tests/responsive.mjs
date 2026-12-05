@@ -7,6 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { waitRoute } from './wait.mjs';
 import { ROUTES } from '../ui/router.js';
 
 const root = path.resolve('.');
@@ -26,15 +27,6 @@ let pass = 0, fail = 0;
 const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('FAIL  ' + n + '\n     ' + String(e.message).split('\n').slice(0, 12).join('\n     ')); } };
 const assert = (ok, msg) => { if (!ok) throw new Error(msg); };
 const tid = id => `[data-testid="${id}"]`;
-
-async function waitRoute(pg, id) {
-  await pg.waitForFunction(r => {
-    if (location.hash !== '#/' + r) return false;
-    const host = document.querySelector(`.legacy-host[data-route="${r}"]`);
-    if (host) return host.querySelector('.container') && host.querySelector('.container').childElementCount > 0;
-    return !!document.querySelector('#view .v-page:not([aria-busy])');
-  }, id, { timeout: 10000 });
-}
 
 async function go(pg, id) {
   await pg.evaluate(r => { location.hash = '#/' + r; }, id);
@@ -112,31 +104,20 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 768, height: 1024 
     });
   }
 
-  await t(`${tag} old modals fit the screen and keep 44px targets`, async () => {
-    await go(pg, 'editor');
-    for (const open of ['workspace', 'find']) {
-      try {
-        await openAndCheck(open);
-      } finally {
-        await pg.evaluate(() => document.querySelectorAll('.modal-bg').forEach(m => m.remove()));
-      }
-    }
-    async function openAndCheck(open) {
-      await pg.evaluate(async which => {
-        const M = await import('/ui/modal.js');
-        const P = await import('/core/project.js');
-        const { ctx } = await import('/ui/state.js');
-        if (which === 'workspace') M.openWorkspaceModal();
-        else M.openFindReplaceModal(await P.listFiles(ctx.store, ctx.proj.id));
-      }, open);
+  await t(`${tag} the old Workspaces modal fits the screen and keeps 44px targets`, async () => {
+    await go(pg, 'impor');
+    try {
+      await pg.evaluate(async () => { (await import('/ui/modal.js')).openWorkspaceModal(); });
       await pg.waitForSelector('.modal-bg .modal-card');
       const res = await pg.evaluate(fn => {
         const card = document.querySelector('.modal-bg .modal-card').getBoundingClientRect();
         const short = new Function('return ' + fn)()('.modal-bg');
         return { left: card.left, right: card.right, iw: window.innerWidth, sw: document.documentElement.scrollWidth, short };
       }, shortTargets.toString());
-      assert(res.left >= 0 && res.right <= res.iw && res.sw <= res.iw, `${open} modal overflows: ` + JSON.stringify(res));
-      assert(!res.short.length, `${open} short targets:\n` + res.short.join('\n'));
+      assert(res.left >= 0 && res.right <= res.iw && res.sw <= res.iw, 'overflows: ' + JSON.stringify(res));
+      assert(!res.short.length, 'short targets:\n' + res.short.join('\n'));
+    } finally {
+      await pg.evaluate(() => document.querySelectorAll('.modal-bg').forEach(m => m.remove()));
     }
   });
 

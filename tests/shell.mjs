@@ -1,12 +1,13 @@
 // Browser checks for the app shell (ui/shell/): every hash route renders without console errors, the
 // browser Back button returns to the previous screen, the old vien.tool/vien.subtab keys migrate to a
 // route once, render() redraws only the old screen's container (header and nav nodes stay the same, also
-// after saving a line in the old editor, and overlapping renders never double the screen), one toast
+// after saving a line in the editor, and overlapping renders never double the screen), one toast
 // region, and the legacy variables follow the colour scheme. Run: node tests/shell.mjs (part of npm run smoke).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { waitRoute } from './wait.mjs';
 import { ROUTES } from '../ui/router.js';
 
 const root = path.resolve('.');
@@ -26,15 +27,6 @@ let pass = 0, fail = 0;
 const t = async (n, f) => { try { await f(); pass++; console.log('  ok  ' + n); } catch (e) { fail++; console.log('FAIL  ' + n + '\n     ' + String(e.message).split('\n').slice(0, 8).join('\n     ')); } };
 const assert = (ok, msg) => { if (!ok) throw new Error(msg); };
 const tid = id => `[data-testid="${id}"]`;
-
-// A route is drawn when its old screen filled the host, or a new screen rendered its content.
-async function waitRoute(pg, id) {
-  await pg.waitForFunction(r => {
-    const host = document.querySelector(`.legacy-host[data-route="${r}"]`);
-    if (host) return host.querySelector('.container') && host.querySelector('.container').childElementCount > 0;
-    return !!document.querySelector('#view .v-page');
-  }, id, { timeout: 10000 });
-}
 
 const b = await chromium.launch();
 
@@ -73,14 +65,6 @@ for (const viewport of [{ width: 390, height: 800 }, { width: 1280, height: 800 
     assert(await pg.locator(tid('nav-editor')).getAttribute('aria-current') === 'page', 'aria-current');
   });
 
-  await t(`${tag} old sub-tab buttons stay in the DOM but hidden`, async () => {
-    for (const id of ['subtab-batch', 'subtab-glossary', 'subtab-editor']) {
-      const el = pg.locator(tid(id));
-      assert(await el.count() === 1, id + ' missing');
-      assert(!(await el.isVisible()), id + ' visible');
-    }
-  });
-
   await t(`${tag} render() keeps header/nav nodes and overlapping renders draw one screen`, async () => {
     await pg.evaluate(() => { location.hash = '#/impor'; });
     await waitRoute(pg, 'impor');
@@ -103,7 +87,7 @@ for (const viewport of [{ width: 390, height: 800 }, { width: 1280, height: 800 
     assert(res.containers === 1 && res.inputs === 1, 'screen doubled: ' + JSON.stringify(res));
   });
 
-  await t(`${tag} saving a line in the old editor keeps rail/header/bottom nav nodes; the pill follows the store`, async () => {
+  await t(`${tag} saving a line in the editor keeps rail/header/bottom nav nodes; the pill follows the store`, async () => {
     await pg.evaluate(async () => {
       const P = await import('/core/project.js');
       const { ctx } = await import('/ui/state.js');
@@ -111,7 +95,7 @@ for (const viewport of [{ width: 390, height: 800 }, { width: 1280, height: 800 
       await P.addFile(ctx.store, ctx.proj.id, 'sample.ks', bytes, { path: 'scenario/sample.ks' });
       location.hash = '#/editor';
     });
-    await pg.waitForSelector(tid('entry-card'));
+    await pg.waitForSelector(tid('editor-row'));
     // Keep the nodes on window so the check compares the very same objects after the save.
     const pillBefore = await pg.evaluate(() => {
       window.__shellNodes = {
@@ -121,9 +105,9 @@ for (const viewport of [{ width: 390, height: 800 }, { width: 1280, height: 800 
       };
       return window.__shellNodes.pill.textContent;
     });
-    const card = pg.locator(tid('entry-card')).first();
-    await card.locator(tid('entry-tgt')).fill('Selamat pagi');
-    await card.locator(tid('entry-done')).click();
+    const card = pg.locator(tid('editor-row')).first();
+    await card.locator(tid('editor-tl')).fill('Selamat pagi');
+    await card.locator(tid('editor-done')).click();
     await pg.waitForFunction(b => document.querySelector('[data-testid="progress-pill"]').textContent !== b, pillBefore);
     const res = await pg.evaluate(async () => {
       const n = window.__shellNodes;

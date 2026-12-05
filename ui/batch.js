@@ -1,133 +1,13 @@
-// ui/batch.js – Translate hub: AI Batch (with Edit Prompt), Glossary (Scan Speakers + VNDB), and Editor & QC.
+// ui/batch.js – AI Batch (with Edit Prompt).
 import * as P from '../core/project.js';
-import { sortGls } from '../core/util.js';
-
-function parseGlossaryText(txt) {
-  const obj = {};
-  for (const rawLine of String(txt || '').split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    let sep = line.indexOf('=');
-    if (sep < 0) sep = line.indexOf('\t');
-    if (sep <= 0) continue;
-    const k = line.slice(0, sep).trim();
-    const v = line.slice(sep + 1).trim();
-    if (k) obj[k] = v;
-  }
-  return obj;
-}
-import { fetchVndb, fetchVndbByUrl } from '../core/vndb.js';
 import { h, toast, toastError, copyText, withBusy, logOut, lsSet } from './dom.js';
-import { ctx, S, buildScopeSelect, resolveScopeFids, markQcDirty, render, refreshStats } from './state.js';
-import { renderEditor } from './editor.js';
+import { ctx, S, buildScopeSelect, resolveScopeFids, markDataChanged, render, refreshStats } from './state.js';
 import { openPromptModal } from './modal.js';
 
 export async function renderTranslate(v) {
   const files = await P.listFiles(ctx.store, ctx.proj.id);
   const p = ctx.proj;
 
-  const subbar = h('div', { class: 'subtabs' },
-    ...[
-      ['batch', 'Batch AI'],
-      ['glossary', 'Glosarium'],
-      ['editor', 'Editor & QC']
-    ].map(([id, lbl]) => h('button', {
-      class: 'subtab' + (S.subtab === id ? ' on' : ''),
-      'data-testid': 'subtab-' + id,
-      onclick: () => { S.subtab = id; lsSet('vien.subtab', id); render(); }
-    }, lbl))
-  );
-  v.append(subbar);
-
-  if (S.subtab === 'editor') {
-    await renderEditor(v);
-    return;
-  }
-
-  if (S.subtab === 'glossary') {
-    const glsEntries = Object.entries(p.glossary || {});
-    const glsBox = h('textarea', {
-      class: 'inp', rows: 12,
-      placeholder: 'JP=TL (satu per baris), contoh:\n宗冬=Munefuyu\n美玖=Miku',
-      value: glsEntries.map(([k, val]) => `${k}=${val}`).join('\n')
-    });
-
-    async function collectSpeakers() {
-      return files.length ? await P.scanSpeakerNames(ctx.store, p.id) : [];
-    }
-
-    const scanBtn = h('button', {
-      class: 'btn sm',
-      disabled: !files.length,
-      onclick: () => withBusy(scanBtn, 'Memindai…', async () => {
-        const speakers = await collectSpeakers();
-        const curObj = parseGlossaryText(glsBox.value);
-        const added = [];
-        for (const spk of speakers) {
-          if (!(spk in curObj)) {
-            added.push(`${spk}=`);
-            curObj[spk] = '';
-          }
-        }
-        if (!added.length) return toast(`Semua ${speakers.length} nama karakter sudah ada di glosarium`);
-        glsBox.value = (glsBox.value.trim() ? glsBox.value.trim() + '\n' : '') + added.join('\n');
-        logOut(`Ditemukan ${added.length} nama karakter baru dari script.`);
-        toast(`+${added.length} nama karakter ditambahkan`);
-      })
-    }, 'Ambil Nama Karakter');
-
-    const vndbInp = h('input', { class: 'inp', style: 'width:160px', placeholder: 'VNDB ID / URL (v17)' });
-    const vndbBtn = h('button', {
-      class: 'btn sm',
-      onclick: () => withBusy(vndbBtn, 'Mengambil…', async () => {
-        try {
-          const val = vndbInp.value.trim();
-          if (!val) return toast('Isi VNDB ID atau URL dulu (mis. v17)');
-          const chars = /vndb\.org/i.test(val) ? await fetchVndbByUrl(val) : await fetchVndb(val);
-          const curObj = parseGlossaryText(glsBox.value);
-          await P.setGlossary(ctx.store, p.id, curObj);
-          const res = await P.vndbGlossaryDraft(ctx.store, p.id, chars);
-          const merged = { ...res.draft };
-          if (!res.total) {
-            for (const c of chars) {
-              if (c.original && c.name && !merged[c.original]) merged[c.original] = c.name;
-            }
-          }
-          glsBox.value = Object.entries(merged).map(([k, v2]) => `${k}=${v2}`).join('\n');
-          logOut(`VNDB: ${chars.length} karakter, ${res.matched}/${res.total} speaker cocok.`);
-          toast(`VNDB: ${res.matched}/${res.total} karakter cocok`);
-        } catch (err) { toastError('VNDB gagal', err); }
-      })
-    }, 'Ambil dari VNDB');
-
-    const saveGlsBtn = h('button', {
-      class: 'btn sm primary',
-      onclick: () => withBusy(saveGlsBtn, 'Menyimpan…', async () => {
-        const parsed = parseGlossaryText(glsBox.value);
-        const sorted = Object.fromEntries(sortGls(parsed));
-        await P.setGlossary(ctx.store, p.id, sorted);
-        ctx.proj.glossary = sorted;
-        const count = files.length ? await P.reapplyGlossary(ctx.store, p.id) : 0;
-        markQcDirty();
-        logOut(`Glosarium disimpan (${Object.keys(sorted).length} entri, diterapkan ke ${count} baris kosong).`);
-        toast(`${Object.keys(sorted).length} entri disimpan`);
-        await render();
-      })
-    }, 'Simpan & terapkan');
-
-    v.append(
-      h('div', { class: 'panel' },
-        h('div', { class: 'panel-head' },
-          h('span', {}, `Glosarium (${glsEntries.length})`),
-          h('div', { class: 'btn-row' }, scanBtn, vndbInp, vndbBtn, saveGlsBtn)
-        ),
-        h('div', { class: 'panel-body' }, glsBox)
-      )
-    );
-    return;
-  }
-
-  // Subtab: AI Batch
   let curBatch = null;
   let undoInfo = await P.canUndo(ctx.store, p.id);
   const scopeSel = buildScopeSelect(files, () => { S.batchFrom = null; render(); });
@@ -200,7 +80,7 @@ export async function renderTranslate(v) {
     onclick: async () => {
       await withBusy(undoBtn, 'Mengurungkan…', async () => {
         const n = await P.undoApply(ctx.store, p.id);
-        markQcDirty();
+        markDataChanged();
         ctx.proj = await P.ensureMigrated(ctx.store, p.id);
         logOut(`Urungkan: ${n} baris dikembalikan.`);
         toast(`${n} baris dikembalikan`);
@@ -221,7 +101,7 @@ export async function renderTranslate(v) {
     if (!trimmed) return toast('Tempel hasil terjemahan dulu');
     await withBusy(btn, 'Menerapkan…', async () => {
       const r = await P.applyBatch(ctx.store, p.id, trimmed);
-      markQcDirty();
+      markDataChanged();
       ctx.proj = await P.ensureMigrated(ctx.store, p.id);
       await refreshUndo();
       if (r.applied) inBox.value = '';

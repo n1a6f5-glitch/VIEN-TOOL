@@ -15,3 +15,6 @@ export function filterCommands(list, query) {
 
 // Ctrl+K on Windows/Linux, Cmd+K on macOS; never with Shift/Alt so other shortcuts stay free.
 export const isPaletteKey = e => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'K');
+
+// Ctrl+H only: Cmd+H hides the app on macOS.
+export const isReplaceKey = e => e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && (e.key === 'h' || e.key === 'H');

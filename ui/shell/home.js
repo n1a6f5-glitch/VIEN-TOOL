@@ -69,7 +69,7 @@ function QcSummary() {
   const qc = ctx.qcCache && ctx.qcCache.rev === ctx.qcRev ? ctx.qcCache : null;
   if (!qc) return null;
   const byType = {};
-  for (const it of qc.issues) byType[it.type] = (byType[it.type] || 0) + 1;
+  for (const r of qc.issues) for (const k of new Set(r.issues.map(i => i.type))) byType[k] = (byType[k] || 0) + 1;
   const types = Object.entries(byType).sort((a, b) => b[1] - a[1]);
   return html`<section class="v-card v-stack" data-testid="home-qc">
     <div class="v-row">
@@ -124,7 +124,6 @@ export function Home() {
     S.status = 'todo';
     S.q = '';
     S.onlyChoices = false;
-    S.page = 1;
     navigate('editor');
   };
 

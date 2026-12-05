@@ -1,9 +1,11 @@
-// Browser smoke: workspace -> import -> edit -> backup/restore -> fix tags -> find & replace + undo -> repack.
+// Browser smoke: workspace -> import -> translate with the keyboard -> backup/restore -> Cek: fix tags -> find & replace
+// + undo -> repack.
 // Real IndexedDB + service worker, headless Chromium, run once per viewport. Selectors use data-testid only.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { waitAsync, waitRoute } from './wait.mjs';
 
 const root = path.resolve('.');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -20,6 +22,8 @@ const base = `http://localhost:${srv.address().port}/`;
 
 const VIEWPORTS = [{ width: 390, height: 800 }, { width: 1280, height: 800 }];
 const TL = 'Selamat pagi';
+// Line 4 has a tag inside its text.
+const SCRIPT = Buffer.concat([fs.readFileSync('tests/fixtures/sample.ks'), Buffer.from('「今日は[heart]晴れ」[l][r]')]);
 const checks = [];
 const ck = (label, ok, extra = '') => { checks.push(ok); console.log((ok ? '  ok  ' : 'FAIL  ') + label + (ok ? '' : ' ' + extra)); };
 const tid = id => `[data-testid="${id}"]`;
@@ -52,7 +56,7 @@ async function go(pg, route) {
   const item = pg.locator(tid('nav-' + route));
   if (!(await item.isVisible())) await pg.click(tid('nav-more'));
   await pg.click(tid('nav-' + route));
-  await pg.waitForSelector(`.legacy-host[data-route="${route}"]`);
+  await waitRoute(pg, route);
 }
 
 async function openWorkspaceModal(pg) {
@@ -70,8 +74,15 @@ async function newWorkspace(pg, name) {
 
 async function openEditor(pg) {
   await go(pg, 'editor');
-  await pg.waitForSelector(tid('entry-card'));
+  await pg.waitForSelector(tid('editor-row'));
 }
+
+const tl = (pg, gid) => pg.locator(`${tid('editor-row')}[data-gid="${gid}"] ${tid('editor-tl')}`);
+// Stored translation and status per line.
+const stored = pg => pg.evaluate(async () => {
+  const { ctx } = await import('/ui/state.js');
+  return (await ctx.store.where('entries', 'pid', ctx.proj.id)).sort((a, b) => a.gid - b.gid).map(e => [e.tgt, e.status]);
+});
 
 async function run(viewport) {
   const tag = `[${viewport.width}x${viewport.height}]`;
@@ -89,21 +100,27 @@ async function run(viewport) {
     await newWorkspace(pg, 'Tes');
     await go(pg, 'impor');
     await watchBusy(pg);
-    await pg.setInputFiles(tid('import-file-input'), 'tests/fixtures/sample.ks');
+    await pg.setInputFiles(tid('import-file-input'), { name: 'sample.ks', mimeType: 'text/plain', buffer: SCRIPT });
     const imp = await waitToast(pg, /baris dimuat/);
     const lines = parseInt(imp, 10);
-    ck(`${tag} import sample.ks yields 3 lines`, lines === 3, imp);
+    ck(`${tag} import yields 4 lines`, lines === 4, imp);
     await pg.waitForSelector(tid('busy'), { state: 'detached', timeout: 10000 });
     ck(`${tag} import shows busy overlay and hides it afterwards`, await busySeen(pg) && !(await pg.$(tid('busy'))));
 
     await openEditor(pg);
-    const cards = await pg.$$(tid('entry-card'));
-    ck(`${tag} editor shows 3 cards`, cards.length === 3, String(cards.length));
-    const card2 = pg.locator(tid('entry-card')).nth(1);
-    await card2.locator(tid('entry-tgt')).fill(TL);
-    await card2.locator(tid('entry-done')).click();
-    await pg.waitForFunction(() => document.querySelectorAll('[data-testid="entry-card"]')[1].classList.contains('done'));
-    ck(`${tag} second card marked done`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-done')).textContent()) === 'Buka lagi');
+    ck(`${tag} editor shows 4 rows`, await pg.locator(tid('editor-row')).count() === 4);
+    await tl(pg, 2).focus();
+    for (const [gid, text] of [[2, TL], [3, 'Ini narasi'], [4, 'Hari ini cerah']]) {
+      await pg.waitForFunction(g => document.activeElement.matches(`[data-gid="${g}"] [data-testid="editor-tl"]`), gid);
+      await pg.keyboard.type(text);
+      await pg.keyboard.press('Control+Enter');
+    }
+    await waitAsync(pg, async () => {
+      const { ctx } = await import('/ui/state.js');
+      return (await ctx.store.where('entries', 'pid', ctx.proj.id)).filter(e => e.tgt).length === 3;
+    });
+    const typed = await stored(pg);
+    ck(`${tag} lines translated and finished with the keyboard`, typed[1].join() === TL + ',done' && typed[2][1] === 'done', JSON.stringify(typed));
 
     await openWorkspaceModal(pg);
     await pg.waitForFunction(() => /^Penyimpanan: [\d.]+ MB dari [\d.]+ MB \(persist: (ya|tidak)\)/.test((document.querySelector('[data-testid="ws-storage"]') || {}).textContent || ''), null, { timeout: 10000 });
@@ -134,26 +151,32 @@ async function run(viewport) {
     ck(`${tag} restore shows busy overlay and hides it afterwards`, await busySeen(pg) && !(await pg.$(tid('busy'))));
 
     await openEditor(pg);
-    ck(`${tag} restored workspace keeps the translation`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-tgt')).inputValue()) === TL);
+    ck(`${tag} restored workspace keeps the translation`, await tl(pg, 2).inputValue() === TL);
 
-    await pg.click(tid('fix-tags'));
-    const fx = await waitToast(pg, /Tag diperbaiki di \d+ baris/);
-    ck(`${tag} fix all tags runs`, /Tag diperbaiki di \d+ baris/.test(fx), fx);
+    await go(pg, 'cek');
+    const tagIssues = n => pg.locator(`${tid('qc-group-tag')} ${tid('qc-count')}`, { hasText: new RegExp(`^${n}$`) }).waitFor({ timeout: 10000 });
+    await tagIssues(1);
+    await pg.click(tid('qc-group-tag'));
+    await pg.click(tid('qc-fix-all'));
+    await tagIssues(0);
+    const fixed = await stored(pg);
+    ck(`${tag} Cek finds the missing tag and repairs it`, /<T1>/.test(fixed[3][0]), JSON.stringify(fixed));
 
-    await pg.click(tid('find-replace-open'));
+    await pg.keyboard.press('Control+h');
     await pg.fill(tid('fr-find'), 'Selamat');
     await pg.fill(tid('fr-replace'), 'Halo');
-    await pg.waitForFunction(() => /1 kemunculan di 1 baris/.test(document.querySelector('[data-testid="fr-info"]').textContent));
+    await pg.locator(`${tid('fr-info')}:has-text("1 kemunculan di 1 baris")`).waitFor();
     await pg.click(tid('fr-apply'));
-    await pg.waitForFunction(() => /^Diganti/.test(document.querySelector('[data-testid="fr-result"]').textContent));
-    ck(`${tag} find & replace replaces one occurrence`, /Diganti 1 kemunculan di 1 baris/.test(await pg.textContent(tid('fr-result'))), await pg.textContent(tid('fr-result')));
-    await pg.click(tid('fr-undo'));
-    await pg.waitForFunction(() => /^Dikembalikan/.test(document.querySelector('[data-testid="fr-result"]').textContent));
-    ck(`${tag} undo restores one line`, /Dikembalikan 1 baris/.test(await pg.textContent(tid('fr-result'))), await pg.textContent(tid('fr-result')));
-    await pg.click(tid('fr-close'));
-    await pg.waitForSelector(tid('modal-find-replace'), { state: 'detached' });
-    await pg.waitForSelector(tid('entry-card'));
-    ck(`${tag} translation is back after undo`, (await pg.locator(tid('entry-card')).nth(1).locator(tid('entry-tgt')).inputValue()) === TL);
+    await pg.locator(`${tid('fr-result')}:has-text("1 kemunculan di 1 baris")`).waitFor();
+    ck(`${tag} find & replace changes the line`, (await stored(pg))[1][0] === 'Halo pagi');
+    await pg.locator(`${tid('fr-undo')}:has-text("Selamat")`).click();
+    await waitAsync(pg, async () => {
+      const { ctx } = await import('/ui/state.js');
+      return (await ctx.store.where('entries', 'pid', ctx.proj.id)).some(e => e.tgt === 'Selamat pagi');
+    });
+    ck(`${tag} undo brings back every line`, JSON.stringify(await stored(pg)) === JSON.stringify(fixed), JSON.stringify(await stored(pg)));
+    await pg.keyboard.press('Escape');
+    await pg.waitForSelector(tid('fr-find'), { state: 'detached' });
 
     await go(pg, 'build');
     const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click(tid('repack-file'))]);

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { waitAsync } from './wait.mjs';
 
 const root = path.resolve('.');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -85,13 +86,13 @@ console.log(`  ok  seeded 22,024 entries across 100 .scn files (5 MB blobs) in $
 
 await pg.goto(`http://localhost:${port}/#/editor`);
 await pg.reload();
-await pg.waitForSelector('[data-testid="entry-card"]');
+await pg.waitForSelector('[data-testid="editor-row"]');
 
-const cardCount = await pg.$$eval('[data-testid="entry-card"]', els => els.length);
+const cardCount = await pg.$$eval('[data-testid="editor-row"]', els => els.length);
 assert.ok(cardCount > 0 && cardCount <= 50, `Expected <= 50 cards in DOM, got ${cardCount}`);
 console.log(`  ok  Edit DOM bounded to ${cardCount} cards (out of 22,024 entries)`);
 
-// Old screens hosted by the shell; Cek shows the same screen as Editor until F3, so it is not timed twice.
+// Cek is left out: it scans the whole project when opened.
 const ROUTES = ['batch', 'kamus', 'impor', 'build', 'arsip', 'editor'];
 
 async function measureAllRoutes() {
@@ -102,8 +103,11 @@ async function measureAllRoutes() {
       location.hash = '#/' + r;
       const drawn = () => {
         const host = document.querySelector(`.legacy-host[data-route="${r}"]`);
-        const c = host && host.querySelector('.container');
-        return c && c.childElementCount > 0 && (r !== 'editor' || c.querySelector('[data-testid="entry-card"]'));
+        const own = { editor: '[data-testid="editor-row"] textarea', kamus: '[data-testid="kamus"]' }[r];
+        if (own) return !!document.querySelector(own);
+        if (!host) return false;
+        const c = host.querySelector('.container');
+        return c && c.childElementCount > 0;
       };
       while (!drawn()) await new Promise(ok => setTimeout(ok, 2));
       await new Promise(ok => requestAnimationFrame(ok));
@@ -113,6 +117,13 @@ async function measureAllRoutes() {
   return res;
 }
 
+// The first visit builds the search index in the background, and its reads delay opening the editor again (about 400 ms
+// here). Route switches are timed after that; F3-H measures the build itself.
+await waitAsync(pg, async () => {
+  const { currentIndex } = await import('/ui/editor/search-cache.js');
+  const { ctx: app } = await import('/ui/state.js');
+  return !!currentIndex(app.proj.id);
+}, null, { timeout: 60000 });
 const desktopMs = await measureAllRoutes();
 console.log('  ok  1x CPU route switch (ms):', JSON.stringify(desktopMs));
 for (const [route, ms] of Object.entries(desktopMs)) {
@@ -123,7 +134,7 @@ for (const [route, ms] of Object.entries(desktopMs)) {
 const toggleMs = await pg.evaluate(async () => {
   const pill = document.querySelector('[data-testid="progress-pill"]');
   const before = pill.textContent;
-  const btn = document.querySelector('[data-testid="entry-card"] [data-testid="entry-done"]');
+  const btn = document.querySelector('[data-testid="editor-row"][data-gid="3"] [data-testid="editor-done"]');
   const t0 = performance.now();
   btn.click();
   while (pill.textContent === before) await new Promise(r => setTimeout(r, 2));
@@ -132,16 +143,11 @@ const toggleMs = await pg.evaluate(async () => {
 console.log(`  ok  single-card status toggle + progress pill update: ${toggleMs} ms`);
 assert.ok(toggleMs <= 100, `Single-card toggle took ${toggleMs}ms`);
 
-// Jump to #15000 on 22,024 entries through the editor search (#ID).
-const search = pg.locator('.legacy-host input[placeholder*="#ID"]');
-await search.fill('#15000');
-await search.press('Enter');
-await pg.waitForSelector('[data-testid="entry-card"][data-gid="15000"]');
+// Jump to #15000 on 22,024 entries.
+await pg.fill('[data-testid="editor-gid"]', '15000');
+await pg.click('[data-testid="editor-go-gid"]');
+await pg.waitForSelector('[data-testid="editor-row"][data-gid="15000"]');
 console.log('  ok  jump to #15000 on 22,024 entries');
-// Clear the search again so the throttled run times the same unfiltered editor as the 1x run.
-await search.fill('');
-await search.press('Enter');
-await pg.waitForFunction(() => document.querySelectorAll('[data-testid="entry-card"]').length > 1);
 
 // 4x CPU throttling benchmark
 const cdp = await ctx.newCDPSession(pg);

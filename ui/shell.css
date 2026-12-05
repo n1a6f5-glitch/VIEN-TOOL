@@ -29,12 +29,8 @@
 .badge.ok { color: var(--v-done-text); }
 .badge.warn { color: var(--v-draft-text); }
 .badge.err { color: var(--v-flag-text); }
-.tag { color: var(--v-tag-fg); background: var(--v-tag-bg); border-color: var(--v-tag-line); }
 tbody td { border-bottom-color: var(--v-line); }
 .modal-bg { background: var(--v-backdrop); }
-
-/* Navigation belongs to the shell now; the old Translate sub-tab bar stays in the DOM, hidden. */
-.legacy-host .subtabs { display: none; }
 
 /* Old screens on small and touch screens, without rewriting their sheet. The screen never widens the
    page: wide tables scroll inside their .tbl-wrap. Old modals are appended to <body>, outside
@@ -47,10 +43,9 @@ tbody td { border-bottom-color: var(--v-line); }
 }
 .modal-card { max-width: min(580px, 100%); min-width: 0; }
 @media (pointer: coarse) {
-  :is(.legacy-host, .modal-bg) :is(.btn, .chip, .inp, input[type="text"], input[type="number"], select, .chk) {
+  :is(.legacy-host, .modal-bg) :is(.btn, .inp, input[type="text"], input[type="number"], select, .chk) {
     min-height: var(--v-touch);
   }
-  :is(.legacy-host, .modal-bg) .chip { display: inline-flex; align-items: center; }
   :is(.legacy-host, .modal-bg) .btn.sm { padding-top: 0; padding-bottom: 0; }
 }
 
@@ -124,6 +119,7 @@ tbody td { border-bottom-color: var(--v-line); }
 .v-project-item .v-grow > span { display: block; }
 .v-project-name { font-weight: 600; }
 
+.v-lost-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .v-log {
   margin: 0; padding: var(--v-s3); max-height: 70vh; overflow: auto; border-radius: var(--v-radius);
   background: var(--v-ctx); color: var(--v-text); font: var(--v-fs-12)/1.5 var(--v-font-mono);
@@ -190,3 +186,103 @@ tbody td { border-bottom-color: var(--v-line); }
   border-radius: var(--v-radius); cursor: pointer;
 }
 .v-palette-item[aria-selected="true"] { background: var(--v-accent-soft); color: var(--v-text); box-shadow: inset 3px 0 0 var(--v-accent); }
+
+/* Editor (ui/editor/). */
+.v-editor-cols { display: flex; gap: var(--v-s4); height: 100%; max-width: 1560px; margin: 0 auto; }
+.v-editor { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--v-s3); min-width: 0; height: 100%; }
+.v-editor-cols > .v-files { flex: 0 0 260px; overflow: auto; border: 1px solid var(--v-line); border-radius: var(--v-radius-lg); background: var(--v-surface); }
+/* Projects can have thousands of files. */
+.v-files .v-tree-item { content-visibility: auto; contain-intrinsic-height: auto var(--v-touch); }
+.v-filebar { display: flex; flex: 0 0 36px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--v-line); }
+.v-filebar-done { background: var(--v-done-bar); }
+.v-filebar-draft { background: var(--v-draft-bar); }
+.v-filebar-flag { background: var(--v-flag-bar); }
+.v-editor-filter { display: flex; flex-wrap: wrap; gap: var(--v-s2); flex: none; }
+.v-editor-search { flex: 1 1 14rem; width: auto; min-width: 0; }
+.v-editor-chips { display: flex; gap: var(--v-s2); min-width: 0; padding: 3px; margin: -3px; overflow-x: auto; }
+.v-editor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--v-s2); flex: none; }
+.v-editor-bar form { display: flex; gap: var(--v-s2); }
+.v-editor-gid { width: 5.5rem; }
+.v-editor .v-vlist { flex: 1 1 0; min-height: 0; }
+.v-entry { display: grid; grid-template-columns: minmax(0, 1fr); border-bottom: 1px solid var(--v-line); border-left: 4px solid transparent; min-height: 150px; }
+.v-entry-done { border-left-color: var(--v-done-bar); }
+.v-entry-draft { border-left-color: var(--v-draft-bar); }
+.v-entry-flag { border-left-color: var(--v-flag-bar); }
+.v-entry-main, .v-entry-ctx { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--v-s3); padding: var(--v-row-pad); }
+.v-entry-ctx { background: var(--v-ctx); color: var(--v-ctx-text); padding-top: var(--v-s1); padding-bottom: var(--v-s1); }
+.v-entry-col { display: flex; flex-direction: column; gap: var(--v-s2); min-width: 0; }
+.v-entry-src, .v-entry-ctx > span { overflow-wrap: anywhere; white-space: pre-wrap; }
+.v-entry-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--v-s2); }
+.v-entry-gid { font: var(--v-fs-12) var(--v-font-mono); }
+.v-entry-name { font-weight: 600; }
+.v-entry-tl { min-height: 64px; resize: none; overflow: hidden; field-sizing: content; }
+.v-entry-speaker { width: 10rem; flex: 0 1 auto; }
+/* The native select lies invisibly over the badge, so it keeps its keyboard and touch behaviour. */
+.v-entry-status { position: relative; display: inline-flex; align-items: center; gap: var(--v-s1); min-height: var(--v-touch); border-radius: var(--v-radius); }
+.v-entry-status select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.v-entry-status:focus-within { outline: 2px solid var(--v-focus); outline-offset: 2px; }
+.v-entry-save { display: inline-flex; align-items: center; gap: var(--v-s1); flex: 1 1 8rem; min-width: 8rem; font-size: var(--v-fs-12); }
+.v-entry-length { font: var(--v-fs-12) var(--v-font-mono); }
+.v-entry-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--v-s1) var(--v-s2); font-size: var(--v-fs-12); color: var(--v-flag-text); }
+.v-entry-wrap, .v-entry-diff { flex: 1 0 100%; min-width: 0; color: var(--v-text); overflow-wrap: anywhere; }
+.v-entry-wrap pre { margin: var(--v-s1) 0 0; padding: var(--v-s2); overflow-x: auto; border-radius: var(--v-radius); background: var(--v-surface-2); white-space: pre; }
+.v-entry-diff span { font-family: var(--v-font-ui); color: var(--v-muted); }
+.v-entry-diff del { color: var(--v-flag-text); }
+.v-entry-diff ins { font-weight: 700; }
+/* Mouse users get small chips inside the text; touch keeps the full target size. */
+@media (pointer: fine) { .v-entry .v-tag-btn { min-height: 24px; min-width: 24px; padding: 0 6px; font-size: var(--v-fs-12); } }
+.v-sheet[data-focus-sheet] { inset: var(--v-vv-top, 0) 0 auto 0; height: var(--v-vv-height, 100dvh); max-height: none; }
+.v-sheet[data-focus-sheet] .v-modal-panel { height: 100%; max-height: none; border-radius: 0; }
+.v-sheet[data-focus-sheet] .v-modal-body { padding: 0; }
+.v-sheet[data-focus-sheet] .v-entry { border: 0; }
+.v-sheet[data-focus-sheet] .v-entry-src, .v-sheet[data-focus-sheet] .v-entry-tl { font-size: calc(var(--v-fs-script) * 1.25); }
+.v-sheet[data-focus-sheet] .v-modal-foot { flex-wrap: nowrap; padding: var(--v-s2); }
+.v-sheet[data-focus-sheet] .v-modal-foot .v-btn { flex: 1 1 auto; padding: 0 var(--v-s2); }
+.v-keys { display: grid; gap: var(--v-s3); margin: 0; }
+.v-keys dd { margin: var(--v-s1) 0 0; }
+.v-keys kbd { padding: 2px 6px; border: 1px solid var(--v-line-strong); border-radius: 4px; font: var(--v-fs-12) var(--v-font-mono); }
+.v-entry-failed { color: var(--v-flag-text); font-weight: 600; }
+@media (max-width: 899.98px) {
+  .v-entry-main, .v-entry-ctx { grid-template-columns: minmax(0, 1fr); }
+}
+/* Check screen (ui/qc/). */
+.v-qc { display: flex; flex-direction: column; gap: var(--v-s3); height: 100%; max-width: 1560px; margin: 0 auto; }
+.v-qc-cols { display: flex; flex: 1 1 0; gap: var(--v-s4); min-height: 0; }
+.v-qc-groups { display: flex; flex: 0 0 210px; flex-direction: column; gap: var(--v-s1); overflow: auto; }
+.v-qc-group {
+  display: grid; grid-template-columns: 1fr auto; gap: 0 var(--v-s2); flex: none; min-height: var(--v-touch); padding: var(--v-s2) var(--v-s3); text-align: left;
+  font: inherit; color: var(--v-text); background: none; border: 1px solid transparent; border-radius: var(--v-radius); cursor: pointer;
+}
+.v-qc-group small { grid-column: 1 / -1; }
+.v-qc-group[aria-pressed="true"] { background: var(--v-surface); border-color: var(--v-accent); font-weight: 600; }
+.v-qc-group small { font-weight: 400; }
+.v-qc-group:focus-visible, .v-qc-open:focus-visible { outline: 2px solid var(--v-focus); outline-offset: -2px; }
+.v-qc-main { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--v-s3); min-width: 0; }
+.v-qc-main .v-vlist { flex: 1 1 0; min-height: 0; }
+.v-qc-row { border-bottom: 1px solid var(--v-line); }
+.v-qc-selected { box-shadow: inset 3px 0 0 var(--v-accent); background: var(--v-surface-2); }
+.v-qc-open { display: grid; gap: var(--v-s1); width: 100%; min-height: var(--v-touch); padding: var(--v-row-pad); text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
+.v-qc-desc { color: var(--v-flag-text); font-size: var(--v-fs-12); overflow-wrap: anywhere; }
+.v-qc-changed { padding: 0 var(--v-row-pad) var(--v-row-pad); }
+.v-qc-orphan { display: grid; gap: var(--v-s1); padding: var(--v-row-pad); overflow-wrap: anywhere; }
+.v-qc-quote { margin: var(--v-s1) 0 0; padding: var(--v-s2) var(--v-s3); border-left: 3px solid var(--v-line-strong); background: var(--v-surface-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.v-qc-panel { display: flex; flex: 0 0 360px; flex-direction: column; gap: var(--v-s3); min-width: 0; overflow: auto; }
+.v-qc-panel .v-entry { flex: none; }
+.v-qc-panel .v-entry-main { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 899.98px) {
+  .v-qc-cols { flex-direction: column; }
+  .v-qc-groups { flex: none; flex-direction: row; }
+  .v-qc-group small { display: none; }
+}
+/* Dictionary screen (ui/kamus/). */
+.v-term { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: var(--v-s2); padding: var(--v-s1) 0; overflow-wrap: anywhere; }
+.v-term .v-field-error { grid-column: 1 / -1; }
+.v-speaker small { white-space: nowrap; }
+.v-terms > li { content-visibility: auto; contain-intrinsic-height: auto 52px; border-bottom: 1px solid var(--v-line); }
+/* Find & Replace (ui/ganti/). */
+.v-sheet[data-replace-sheet] { width: min(640px, 100vw); }
+.v-fr-options { display: flex; flex-wrap: wrap; gap: 0 var(--v-s4); margin: 0; padding: 0; border: 0; }
+.v-fr-row { display: flex; align-items: flex-start; gap: var(--v-s2); padding: var(--v-s2) 0; border-bottom: 1px solid var(--v-line); }
+.v-fr-text { display: grid; flex: 1 1 0; gap: var(--v-s1); min-width: 0; overflow-wrap: anywhere; }
+.v-fr-text del { color: var(--v-flag-text); }
+.v-fr-text ins { font-weight: 600; text-decoration: none; }

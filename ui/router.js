@@ -1,18 +1,16 @@
 // ui/router.js — hash router (#/beranda, #/impor, …) for the shell.
-// ROUTES: id, icon, strings key, and `legacy` ({ tool, subtab }) when the route still shows an old screen.
-// The old screens read S.tool / S.subtab, so the shell sets them from legacyFor(route) before drawing.
+// ROUTES: id, icon, strings key, and `legacy` (the old screen's tool id) when the route still shows an old screen.
 import { useEffect, useState } from './components/preact.js';
 
 export const ROUTES = [
   { id: 'beranda', icon: 'home', legacy: null },
-  { id: 'impor', icon: 'import', legacy: { tool: 'extract', subtab: null } },
-  { id: 'editor', icon: 'editor', legacy: { tool: 'translate', subtab: 'editor' } },
-  { id: 'batch', icon: 'batch', legacy: { tool: 'translate', subtab: 'batch' } },
-  // Until F3 the check screen is the Editor & QC screen.
-  { id: 'cek', icon: 'check', legacy: { tool: 'translate', subtab: 'editor' } },
-  { id: 'kamus', icon: 'book', legacy: { tool: 'translate', subtab: 'glossary' } },
-  { id: 'build', icon: 'build', legacy: { tool: 'repack', subtab: null } },
-  { id: 'arsip', icon: 'archive', legacy: { tool: 'archive', subtab: null } },
+  { id: 'impor', icon: 'import', legacy: 'extract' },
+  { id: 'editor', icon: 'editor', legacy: null },
+  { id: 'batch', icon: 'batch', legacy: 'translate' },
+  { id: 'cek', icon: 'check', legacy: null },
+  { id: 'kamus', icon: 'book', legacy: null },
+  { id: 'build', icon: 'build', legacy: 'repack' },
+  { id: 'arsip', icon: 'archive', legacy: 'archive' },
   { id: 'pengaturan', icon: 'settings', legacy: null }
 ];
 
@@ -28,21 +26,14 @@ export function parseHash(hash) {
   return m && isRoute(m[1]) ? m[1] : null;
 }
 
-// Old screen selection (vien.tool / vien.subtab) → route; used once to carry the last screen over.
+// Old screen selection → route: carries the last screen (vien.tool / vien.subtab) over once, and serves old screens
+// that switch by changing S.tool (no subtab).
 export function routeFromLegacy(tool, subtab) {
   if (tool === 'extract') return 'impor';
   if (tool === 'repack') return 'build';
   if (tool === 'archive') return 'arsip';
   if (tool === 'translate') return subtab === 'glossary' ? 'kamus' : subtab === 'editor' ? 'editor' : 'batch';
   return null;
-}
-
-// Which route an old screen asks for when it changes S.tool / S.subtab and calls render(). Keeps the
-// current route when it already shows that screen (Editor and Cek share one).
-export function routeForLegacyState(current, tool, subtab) {
-  const cur = legacyFor(current);
-  if (cur && cur.tool === tool && (tool !== 'translate' || cur.subtab === subtab)) return current;
-  return routeFromLegacy(tool, subtab);
 }
 
 // ls: { get(key), set(key, value) }. Hash wins; then a one-time migration of the old keys (the old keys
@@ -64,9 +55,12 @@ export function currentRoute() {
   return parseHash(globalThis.location && location.hash) || DEFAULT_ROUTE;
 }
 
-export function navigate(id, { replace = false } = {}) {
+// Value of a parameter in the address, as in #/editor?gid=12; null when absent.
+export const hashParam = name => new URLSearchParams(location.hash.split('?')[1] || '').get(name);
+
+export function navigate(id, { replace = false, query = '' } = {}) {
   if (!isRoute(id)) return;
-  const hash = '#/' + id;
+  const hash = '#/' + id + (query && '?' + query);
   if (location.hash === hash) return;
   if (replace) {
     history.replaceState(history.state, '', hash);
