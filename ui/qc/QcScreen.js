@@ -13,7 +13,7 @@ import { FilesPanel, scopeLabel, useFiles } from '../editor/FilesPanel.js';
 import { useMedia } from '../media.js';
 import { navigate } from '../router.js';
 import { ctx, markDataChanged, refreshStats, resolveScopeFids, S } from '../state.js';
-import { useStore } from '../store.js';
+import { appStore, useStore } from '../store.js';
 import { t } from '../strings.js';
 import { UndoButton } from '../undo-button.js';
 import { BatchSheet } from './BatchSheet.js';
@@ -173,6 +173,7 @@ function Screen({ pid }) {
       <${Button} icon="folder" aria-haspopup="dialog" onClick=${() => setFilesOpen(true)} data-testid="qc-files-open">${scopeLabel(files)}</${Button}>
       <${Button} icon="refresh" disabled=${!!progress} onClick=${again} data-testid="qc-run">${t('qc.again')}</${Button}>
       <${Button} icon="batch" aria-haspopup="dialog" onClick=${() => setBatchOpen(true)} data-testid="qc-batch-open">${t('qc.batch')}</${Button}>
+      <${Button} aria-haspopup="dialog" onClick=${() => appStore.set({ replaceSheet: 'punct' })} data-testid="qc-punct">${t('qc.punct')}</${Button}>
       <${UndoButton} pid=${pid} data-testid="qc-undo" />
     </div>
     <div class="v-qc-cols">

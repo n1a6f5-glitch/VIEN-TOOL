@@ -8,6 +8,8 @@ import { analyzeTagSafety, stripTagsForAi, fixTags, validate, glossaryRules, CRI
 import { matchVndb, buildGls } from './vndb.js';
 import { createLog, summarizeLog, formatLog } from './log.js';
 import { matchEntries } from './match.js';
+// A cycle (punctuation.js reads helpers from this module); both sides only use the other inside functions.
+import { DEFAULT_PUNCT_RULES, punctInEntry } from './services/punctuation.js';
 
 export const SCHEMA_VERSION = 2;
 export const STATUS = ['todo', 'draft', 'done', 'flag'];
@@ -1459,9 +1461,15 @@ export function applyCasePreserving(match, replaceText) {
   return replaceText;
 }
 
+// Text and tags in turn: even indexes hold the text between tags (possibly empty), odd ones the tags. Bulk edits never
+// search or change a tag, so they all split the text this one way.
+export function splitSafeSegments(rawText) {
+  return String(rawText).split(/(<T\d+>|<BR>)/g);
+}
+
 export function replaceSafeSegments(rawText, re, replaceText = "", { preserveCase = false } = {}) {
   if (!rawText || !re) return { out: rawText || "", count: 0 };
-  const parts = String(rawText).split(/(<T\d+>|<BR>)/g);
+  const parts = splitSafeSegments(rawText);
   let count = 0;
   for (let i = 0; i < parts.length; i += 2) {
     if (!parts[i]) continue;
@@ -1477,7 +1485,7 @@ export function replaceSafeSegments(rawText, re, replaceText = "", { preserveCas
 
 export function countSafeMatches(rawText, re) {
   if (!rawText || !re) return 0;
-  const parts = String(rawText).split(/(<T\d+>|<BR>)/g);
+  const parts = splitSafeSegments(rawText);
   let count = 0;
   for (let i = 0; i < parts.length; i += 2) {
     if (!parts[i]) continue;
@@ -1535,6 +1543,34 @@ export async function replaceInTranslations(store, pid, {
   if (upd.length) {
     const label = `Ganti '${clip(findText)}' → '${clip(replaceText)}' (${upd.length} baris)`;
     const ops = [{ op: 'putMany', table: 'entries', recs: upd }, ...await historyOps(store, pid, { kind: 'replace', label, items: snap })];
+    await commitEntryOps(store, p, pid, ops);
+  }
+  return { replacedEntries: upd.length, occurrences, canUndo: upd.length > 0 };
+}
+
+// Japanese punctuation in the translations of a scope cleaned up as one undo step (see core/services/punctuation.js).
+// rules: the rule ids to apply; excludeIds: entries to leave as they are.
+export async function normalizePunctuationInTranslations(store, pid, { rules = DEFAULT_PUNCT_RULES, fid, folder, fids, excludeIds = null } = {}) {
+  if (!rules.length) return { replacedEntries: 0, occurrences: 0, canUndo: false };
+  // listEntries reads fids: [] as "no filter"; an empty scope must not rewrite the whole project.
+  if (Array.isArray(fids) && fids.length === 0) return { replacedEntries: 0, occurrences: 0, canUndo: false };
+  const p = draftProject(await ensureMigrated(store, pid));
+  const es = await listEntries(store, pid, { fid, folder, fids });
+  const exSet = excludeIds ? new Set(excludeIds) : null;
+  const upd = [], snap = [];
+  let occurrences = 0;
+  for (const e of es) {
+    if (exSet && exSet.has(e.id)) continue;
+    const r = punctInEntry(e, rules);
+    if (!r || !r.changed) continue;
+    snap.push(undoItem(e));
+    occurrences += r.count;
+    e.tgt = r.after;
+    upd.push(e);
+  }
+  if (upd.length) {
+    const label = `Rapikan tanda baca (${upd.length} baris)`;
+    const ops = [{ op: 'putMany', table: 'entries', recs: upd }, ...await historyOps(store, pid, { kind: 'punct', label, items: snap })];
     await commitEntryOps(store, p, pid, ops);
   }
   return { replacedEntries: upd.length, occurrences, canUndo: upd.length > 0 };

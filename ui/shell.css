@@ -282,6 +282,11 @@ tbody td { border-bottom-color: var(--v-line); }
 /* Find & Replace (ui/ganti/). */
 .v-sheet[data-replace-sheet] { width: min(640px, 100vw); }
 .v-fr-options { display: flex; flex-wrap: wrap; gap: 0 var(--v-s4); margin: 0; padding: 0; border: 0; }
+.v-fr-modes { flex-wrap: wrap; }
+.v-fr-rules { display: grid; gap: 0; margin: 0; padding: 0; border: 0; }
+.v-fr-rules legend { padding: 0; font-weight: 600; }
+.v-fr-rules .v-check { display: flex; }
+.v-fr-rules .v-chip-count { margin-left: auto; }
 .v-fr-row { display: flex; align-items: flex-start; gap: var(--v-s2); padding: var(--v-s2) 0; border-bottom: 1px solid var(--v-line); }
 .v-fr-text { display: grid; flex: 1 1 0; gap: var(--v-s1); min-width: 0; overflow-wrap: anywhere; }
 .v-fr-text del { color: var(--v-flag-text); }

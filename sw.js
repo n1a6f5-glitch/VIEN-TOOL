@@ -1,6 +1,6 @@
 // VIEN service worker – network-first for app shell (fresh updates automatically, offline cache fallback).
 // <GENERATED:BEGIN>
-const VERSION = 'vien-v3.5.0';
+const VERSION = 'vien-v3.5.1';
 const SHELL = [
   './',
   './app.js',
@@ -25,6 +25,7 @@ const SHELL = [
   './core/qc.js',
   './core/search.js',
   './core/services/glossary.js',
+  './core/services/punctuation.js',
   './core/services/replace.js',
   './core/services/review.js',
   './core/services/workspace.js',
