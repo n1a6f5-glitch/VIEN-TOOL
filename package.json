@@ -7,6 +7,7 @@
     "lint": "eslint .",
     "contract": "node tests/ui-contract.mjs",
     "smoke": "node tests/smoke.mjs && node tests/ui-components.mjs && node tests/shell.mjs && node tests/home-settings.mjs && node tests/e2e-editor.mjs && node tests/e2e-qc.mjs && node tests/e2e-kamus.mjs && node tests/e2e-replace.mjs && node tests/responsive.mjs && node tests/a11y.mjs && node tests/deploy.mjs",
+    "smoke:perf": "node tests/e2e-perf.mjs",
     "perf:backup": "node --expose-gc tests/perf-backup.mjs",
     "perf:idb": "node tests/perf-idb.mjs",
     "perf:ui": "node tests/perf.mjs",

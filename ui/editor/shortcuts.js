@@ -19,13 +19,27 @@ export function shortcutOf(e) {
   return '';
 }
 
+// Two groups: the editor's own keys, then the keys that move through every screen (Cek, Kamus, Build too).
+// Each shortcut lists its alternatives, each alternative its keys pressed together.
 const HELP = [
-  [['Ctrl', 'Enter'], 'done'], [['Ctrl', 'Shift', 'Enter'], 'doneTodo'], [['Alt', '↑ / ↓'], 'move'], [['Alt', 'T'], 'tag'],
-  [['Ctrl', 'F'], 'search'], [['Ctrl', 'H'], 'replace'], [['Ctrl', 'K'], 'palette'], [['Esc'], 'leave']
+  ['editor', [
+    [[['Ctrl', 'Enter']], 'done'], [[['Ctrl', 'Shift', 'Enter']], 'doneTodo'], [[['Alt', '↑'], ['Alt', '↓']], 'move'],
+    [[['Alt', 'T']], 'tag'], [[['Ctrl', 'F']], 'search'], [[['Esc']], 'leave']
+  ]],
+  ['general', [
+    [[['Tab'], ['Shift', 'Tab']], 'focus'], [[['Enter'], [t('keys.space')]], 'press'], [[['Esc']], 'close'],
+    [[['Ctrl', 'K']], 'palette'], [[['Ctrl', 'H']], 'replace'],
+    [[['↑'], ['↓'], ['←'], ['→'], ['Home'], ['End'], ['Enter']], 'tree'], [[['←'], ['→'], ['Home'], ['End']], 'tabs'], [[['↑'], ['↓'], ['Enter']], 'list']
+  ]]
 ];
 
+const keysOf = alts => alts.map((keys, j) => html`${j ? ' / ' : ''}${keys.map((k, i) => html`${i ? ' + ' : ''}<kbd>${k}</kbd>`)}`);
+
 export function ShortcutHelp({ open, onClose }) {
-  return html`<${Sheet} open=${open} onClose=${onClose} title=${t('keys.title')} data-testid="editor-help-sheet">
-    <dl class="v-keys">${HELP.map(([keys, id]) => html`<div key=${id}><dt>${keys.map((k, i) => html`${i ? ' + ' : ''}<kbd>${k}</kbd>`)}</dt><dd>${t('keys.' + id)}</dd></div>`)}</dl>
+  return html`<${Sheet} open=${open} onClose=${onClose} title=${t('keys.title')} scrollable data-testid="editor-help-sheet">
+    ${HELP.map(([group, list]) => html`<section key=${group} class="v-stack" data-testid=${'keys-' + group}>
+      <h3>${t('keys.group.' + group)}</h3>
+      <dl class="v-keys">${list.map(([keys, id]) => html`<div key=${id}><dt>${keysOf(keys)}</dt><dd>${t('keys.' + id)}</dd></div>`)}</dl>
+    </section>`)}
   </${Sheet}>`;
 }

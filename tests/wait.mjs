@@ -14,7 +14,8 @@ export function waitRoute(page, id, { timeout = 10000 } = {}) {
     if (location.hash.split('?')[0] !== '#/' + r) return false;
     const host = document.querySelector(`.legacy-host[data-route="${r}"]`);
     if (host) return !!host.querySelector('.container') && host.querySelector('.container').childElementCount > 0;
-    const own = { editor: '.v-editor:not([aria-busy])', cek: '.v-qc', kamus: '[data-testid="kamus"]' }[r];
+    // Kamus tabs load their data after the screen appears; an empty panel is still loading.
+    const own = { editor: '.v-editor:not([aria-busy])', cek: '.v-qc', kamus: '[data-testid="kamus"] .v-tabpanel > :not([aria-busy])' }[r];
     return !!document.querySelector('#view ' + (own || '.v-page:not([aria-busy])'));
   }, id, { timeout });
 }

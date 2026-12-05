@@ -331,6 +331,9 @@ await t('shortcuts: done and next, next unfinished, previous and next row, searc
   assert(await pg.evaluate(() => document.activeElement.matches('[data-testid="editor-search"]')), 'Ctrl+F did not reach the search box');
   await pg.click(tid('editor-help'));
   await pg.waitForSelector(`${tid('editor-help-sheet')}[open] kbd`);
+  // The sheet also documents moving through every screen without a mouse.
+  const general = await pg.locator(`${tid('editor-help-sheet')} ${tid('keys-general')}`).innerText();
+  for (const k of ['Tab', 'Shift', 'Enter', 'Esc', 'Home', 'Ctrl']) assert(general.includes(k), 'general keys lack ' + k);
   await pg.keyboard.press('Escape');
   await pg.waitForSelector(`${tid('editor-help-sheet')}[open]`, { state: 'detached' });
 });
@@ -624,7 +627,7 @@ await t('phone: a tap opens the focus sheet; type, move, finish; it stays above 
   await phone.close();
 });
 
-await t('import, translate and finish a script with the keyboard alone', async () => {
+await t('import, translate, check, fix tags and build with the keyboard alone', async () => {
   await pg.setViewportSize({ width: 1280, height: 800 });
   await pg.evaluate(async () => {
     const P = await import('/core/project.js');
@@ -646,7 +649,7 @@ await t('import, translate and finish a script with the keyboard alone', async (
   await tabTo('import-file');
   const chooser = pg.waitForEvent('filechooser');
   await pg.keyboard.press('Enter');
-  await (await chooser).setFiles({ name: 'k.ks', mimeType: 'text/plain', buffer: Buffer.from('*start\n「一」[l][r]\n「二」[l][r]\n「三」[l][r]\n') });
+  await (await chooser).setFiles({ name: 'k.ks', mimeType: 'text/plain', buffer: Buffer.from('*start\n「一[r]一」[l][r]\n「二」[l][r]\n「三」[l][r]\n') });
   await waitAsync(pg, async () => (await import('/ui/state.js')).ctx.proj.stats.total === 3);
   await tabTo('nav-editor');
   await pg.keyboard.press('Enter');
@@ -664,6 +667,33 @@ await t('import, translate and finish a script with the keyboard alone', async (
     const { ctx } = await import('/ui/state.js');
     return (await P.listEntries(ctx.store, ctx.proj.id)).map(e => e.tgt + ':' + e.status).join() === 'Satu:done,Dua:done,Tiga:done';
   });
+  // "Satu" lost the line break of row 1, so Cek has something to fix.
+  await pg.keyboard.press('Escape');
+  await tabTo('nav-cek');
+  await pg.keyboard.press('Enter');
+  await pg.waitForSelector(tid('qc'));
+  await tabTo('qc-run');
+  await pg.keyboard.press('Enter');
+  await pg.waitForSelector(`${tid('qc-group-br')}[aria-pressed="true"] ${tid('qc-count')}:text-is("1")`);
+  await tabTo('qc-fix-all');
+  await pg.keyboard.press('Enter');
+  await pg.waitForSelector(`${tid('qc-group-br')} ${tid('qc-count')}:text-is("0")`);
+  const fixed = await pg.evaluate(async () => {
+    const P = await import('/core/project.js');
+    const { ctx } = await import('/ui/state.js');
+    return (await P.listEntries(ctx.store, ctx.proj.id))[0].tgt;
+  });
+  assert(fixed.includes('<BR>'), 'row 1 not fixed: ' + fixed);
+  await tabTo('nav-build');
+  await pg.keyboard.press('Enter');
+  await pg.waitForSelector(tid('repack-file'));
+  await tabTo('repack-file');
+  const download = pg.waitForEvent('download');
+  await pg.keyboard.press('Enter');
+  const file = await download;
+  assert(file.suggestedFilename() === 'k.ks', file.suggestedFilename());
+  const text = fs.readFileSync(await file.path(), 'utf8');
+  assert(text.includes('Dua') && text.includes('Tiga'), text);
 });
 
 await t('no page errors', async () => { assert(!errors.length, errors.join(' | ')); });
